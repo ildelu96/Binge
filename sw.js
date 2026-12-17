@@ -1,6 +1,6 @@
 // Service worker di BINGE: rende l'app installabile, la apre anche con rete debole
 // e mostra le notifiche di sistema.
-const CACHE = 'binge-v1';
+const CACHE = 'binge-v2';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './icons/favicon-32.png'];
 
 self.addEventListener('install', (event) => {

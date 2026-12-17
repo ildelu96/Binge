@@ -466,6 +466,40 @@
       font-size: 0.85rem;
       animation: fadeIn 0.3s ease;
     }
+    /* ===== PERSONALIZZAZIONE: sfondo, avatar, icona ===== */
+    #app-wallpaper {
+      position: fixed; inset: 0; z-index: -1; display: none;
+      background-size: cover; background-position: center 25%;
+    }
+    #app-wallpaper::after { content: ''; position: absolute; inset: 0; background: rgba(15, 23, 42, var(--wall-dim, 0.75)); }
+    body.has-wallpaper #app-wallpaper { display: block; }
+    body.has-wallpaper .row-title, body.has-wallpaper .details-title, body.has-wallpaper .details-desc { text-shadow: 0 2px 6px rgba(0,0,0,0.8); }
+    body.has-wallpaper .hero-banner { background: rgba(30, 41, 59, 0.6); }
+
+    .avatar-mini { width: 22px; height: 22px; border-radius: 50%; object-fit: cover; vertical-align: middle; margin-right: 6px; border: 1px solid var(--accent-blue); }
+    .menu-btn { display: inline-flex; align-items: center; max-width: 46vw; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+    #custom-modal .modal-content { max-width: 560px; max-height: 88vh; overflow-y: auto; text-align: left; }
+    .custom-tabs { display: flex; gap: 8px; margin: 10px 0 15px; }
+    .custom-tab { flex: 1; padding: 9px 6px; border-radius: 20px; border: 1px solid #334155; background: #0f172a; color: #94a3b8; font-weight: 700; font-size: 0.8rem; cursor: pointer; text-align: center; }
+    .custom-tab.active { background: var(--accent-blue); color: #0f172a; border-color: var(--accent-blue); }
+    .custom-section-title { font-size: 0.9rem; font-weight: 700; color: #fff; margin: 14px 0 8px; }
+    .wall-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+    .wall-item { position: relative; height: 72px; border-radius: 8px; background: #0f172a center/cover; cursor: pointer; border: 2px solid transparent; overflow: hidden; }
+    .wall-item span { position: absolute; left: 0; right: 0; bottom: 0; padding: 3px 5px; font-size: 0.65rem; font-weight: 700; background: linear-gradient(transparent, rgba(0,0,0,0.85)); color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .wall-item.selected, .avatar-item.selected, .icon-item.selected { border-color: var(--accent-blue); box-shadow: 0 0 0 2px rgba(56,189,248,0.4); }
+    .wall-none { display: flex; align-items: center; justify-content: center; color: #94a3b8; font-size: 0.75rem; font-weight: 700; background: #0f172a; }
+    .avatar-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 10px; }
+    .avatar-item { text-align: center; cursor: pointer; border: 2px solid transparent; border-radius: 10px; padding: 4px; font-size: 0.62rem; color: #cbd5e1; }
+    .avatar-item img, .avatar-item .avatar-emoji { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; display: block; margin: 0 auto 4px; background: #0f172a; }
+    .avatar-emoji { display: flex !important; align-items: center; justify-content: center; font-size: 1.8rem; }
+    .icon-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    .icon-item { text-align: center; cursor: pointer; border: 2px solid transparent; border-radius: 14px; padding: 6px; font-size: 0.72rem; color: #cbd5e1; }
+    .icon-item img { width: 72px; height: 72px; border-radius: 18px; display: block; margin: 0 auto 6px; }
+    .custom-note { font-size: 0.78rem; color: #cbd5e1; line-height: 1.55; background: #0f172a; border-radius: 8px; padding: 10px 12px; margin-top: 12px; }
+    .custom-note b { color: #fff; }
+    .custom-range { width: 100%; accent-color: var(--accent-blue); }
+
     .toast.error { border-left-color: var(--badge-red); }
     .ep-date.upcoming { color: var(--accent-blue); }
     .info-msg { color: #94a3b8; font-size: 0.85rem; padding: 10px; }
@@ -490,6 +524,7 @@
   </style>
 </head>
 <body>
+  <div id="app-wallpaper"></div>
 
   <!-- HEADER GLOBALE -->
   <header id="header">
@@ -589,6 +624,7 @@
       <div class="details-poster-area">
         <img id="detail-poster" alt="Locandina">
         <button class="action-btn" id="save-btn" onclick="toggleSaveAnime()">➕ Aggiungi ai Preferiti</button>
+        <button class="action-btn btn-secondary" id="wallpaper-btn" onclick="useCurrentAnimeAsWallpaper()">🖼️ Usa come sfondo</button>
       </div>
 
       <!-- Colonna Destra: Info, Stagioni ed Episodi -->
@@ -647,6 +683,32 @@
       
       <input type="text" id="cloud-import-input" placeholder="Incolla qui il codice da un altro dispositivo" class="search-input auth-input" style="font-size: 0.75rem;">
       <button class="action-btn btn-secondary" onclick="importCloudCode()">📥 Importa da Codice</button>
+    </div>
+  </div>
+
+  <!-- MODAL PERSONALIZZA -->
+  <div class="modal" id="custom-modal">
+    <div class="modal-content">
+      <span class="close-btn" onclick="closeCustomModal()">&times;</span>
+      <h2 style="color: var(--accent-blue);">🎨 Personalizza</h2>
+      <div class="custom-tabs">
+        <div class="custom-tab active" data-tab="wall" onclick="showCustomTab('wall')">🖼️ Sfondo</div>
+        <div class="custom-tab" data-tab="avatar" onclick="showCustomTab('avatar')">😀 Avatar</div>
+        <div class="custom-tab" data-tab="icon" onclick="showCustomTab('icon')">📱 Icona app</div>
+      </div>
+      <div id="custom-tab-wall">
+        <div class="wall-grid" id="wall-grid"></div>
+        <div class="custom-section-title">Oscuramento sfondo</div>
+        <input type="range" class="custom-range" id="wall-dim" min="40" max="92" step="2" oninput="setWallpaperDim(this.value)">
+        <p class="custom-note">💡 Puoi usare come sfondo <b>qualsiasi anime</b>: apri la sua scheda e premi <b>🖼️ Usa come sfondo</b>.</p>
+      </div>
+      <div id="custom-tab-avatar" style="display:none;">
+        <div id="avatar-content"></div>
+      </div>
+      <div id="custom-tab-icon" style="display:none;">
+        <div class="icon-grid" id="icon-grid"></div>
+        <div class="custom-note" id="icon-note"></div>
+      </div>
     </div>
   </div>
 
@@ -824,6 +886,8 @@
         title: a.canonicalTitle || a.titles?.en || a.titles?.en_jp || 'Senza titolo',
         coverImage: getPosterImage(a),
         bannerImage: a.coverImage?.large || a.coverImage?.original || getPosterImage(a),
+        wideImage: a.coverImage?.original || a.coverImage?.large || null,
+        tallImage: a.posterImage?.original || a.posterImage?.large || null,
         synopsis: a.synopsis || 'Nessuna descrizione disponibile.',
         episodeCount: a.episodeCount || null,
         episodes: a.episodeCount ? `${a.episodeCount} Ep.` : (a.status === 'current' ? 'In corso' : 'N.D.'),
@@ -909,7 +973,7 @@
     });
     document.querySelectorAll('.modal').forEach(m => m.addEventListener('click', (e) => { if (e.target === m) m.style.display = 'none'; }));
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { closeAuthModal(); closeCloudModal(); closeOverlays(); }
+      if (e.key === 'Escape') { closeAuthModal(); closeCloudModal(); closeCustomModal(); closeOverlays(); }
     });
 
     // ================== AUTENTICAZIONE ==================
@@ -929,9 +993,10 @@
       if (currentUser) {
         savedList = readJson(`binge_saved_${currentUser}`, []).filter(a => a && a.id);
         userNotifications = readJson(`binge_notifs_${currentUser}`, []);
-        document.getElementById('main-menu-btn').innerText = `👤 ${currentUser} ▼`;
+        renderMenuButton();
         document.getElementById('favorites-title').innerText = `❤️ Preferiti di ${currentUser}`;
         document.getElementById('auth-menu-items').innerHTML = `
+          <div class="dropdown-item" onclick="openCustomModal()">🎨 Personalizza (sfondo, avatar, icona)</div>
           <div class="dropdown-item" onclick="openCloudModal()">☁️ Sincronizza Dispositivi</div>
           <div class="dropdown-item" onclick="checkFavoritesUpdates(true)">🔄 Controlla nuovi episodi</div>
           <div class="dropdown-item" id="sys-notif-item" onclick="enableSystemNotifications()">${systemNotifLabel()}</div>
@@ -942,8 +1007,10 @@
         userNotifications = [];
         document.getElementById('main-menu-btn').innerText = 'Accedi ▼';
         document.getElementById('favorites-title').innerText = '❤️ I Tuoi Preferiti (Accedi per salvare)';
-        document.getElementById('auth-menu-items').innerHTML = `<div class="dropdown-item" onclick="openAuthModal()">🔑 Accedi / Registrati</div>${installMenuItem()}`;
+        document.getElementById('auth-menu-items').innerHTML = `<div class="dropdown-item" onclick="openAuthModal()">🔑 Accedi / Registrati</div>
+          <div class="dropdown-item" onclick="openCustomModal()">🎨 Personalizza (sfondo, icona)</div>${installMenuItem()}`;
       }
+      applyWallpaper();
       renderNotifications();
       renderFavoritesRow();
       loadRecommendations();
@@ -1803,6 +1870,253 @@
       loadRecommendations();
       if (index === -1) checkFavoritesUpdates(false);
     }
+
+    // ================== PERSONALIZZAZIONE ==================
+    // Preferenze per utente (sfondo, avatar); l'icona dell'app vale per il dispositivo.
+    function prefsKey() { return `binge_prefs_${currentUser || '_ospite'}`; }
+    function getPrefs() { return readJson(prefsKey(), {}); }
+    function savePrefs(patch) { const p = { ...getPrefs(), ...patch }; writeJson(prefsKey(), p); return p; }
+
+    // ---- Sfondo ----
+    function isPortrait() { return window.matchMedia('(orientation: portrait)').matches; }
+    function applyWallpaper() {
+      const prefs = getPrefs();
+      const w = prefs.wallpaper;
+      const el = document.getElementById('app-wallpaper');
+      document.documentElement.style.setProperty('--wall-dim', (prefs.dim ?? 75) / 100);
+      if (!w || !(w.wide || w.tall)) { document.body.classList.remove('has-wallpaper'); el.style.backgroundImage = ''; return; }
+      // In verticale (telefono) la locandina riempie meglio lo schermo, in orizzontale la copertina
+      const url = isPortrait() ? (w.tall || w.wide) : (w.wide || w.tall);
+      el.style.backgroundImage = `url("${encodeURI(url)}")`;
+      document.body.classList.add('has-wallpaper');
+    }
+    window.matchMedia('(orientation: portrait)').addEventListener?.('change', applyWallpaper);
+
+    function setWallpaper(w) {
+      savePrefs({ wallpaper: w });
+      applyWallpaper();
+      document.querySelectorAll('#wall-grid .wall-item').forEach(el => el.classList.toggle('selected', (el.dataset.id || '') === (w?.id || '')));
+      showToast(w ? `Sfondo impostato: ${w.title}` : 'Sfondo rimosso.');
+    }
+    function setWallpaperDim(v) { savePrefs({ dim: +v }); applyWallpaper(); }
+
+    function useCurrentAnimeAsWallpaper() {
+      const a = animeCache.get(selectedAnimeId);
+      if (!a) return;
+      if (!a.wideImage && !a.tallImage) return showToast('Questo anime non ha immagini da usare come sfondo.', true);
+      setWallpaper({ id: a.id, title: a.title, wide: a.wideImage, tall: a.tallImage });
+    }
+
+    // Copertine degli anime più famosi (una per serie, senza ripetere le stagioni)
+    let wallpaperChoices = null;
+    function franchiseKey(title) {
+      return title.split(':')[0].replace(/\s+(season|part|the movie|movie)\b.*$/i, '').replace(/\s+\d+(st|nd|rd|th)?$/i, '').trim().toLowerCase();
+    }
+    async function loadWallpaperChoices() {
+      if (wallpaperChoices) return wallpaperChoices;
+      const seen = new Set(), list = [];
+      for (const offset of [0, 20]) {
+        const data = await kitsuFetch(`/anime?sort=popularityRank&page[limit]=${PAGE_LIMIT}&page[offset]=${offset}`);
+        (data.data || []).map(mapAnime).forEach(a => {
+          const key = franchiseKey(a.title);
+          if (!a.wideImage || seen.has(key) || list.length >= 18) return;
+          seen.add(key);
+          list.push({ id: a.id, title: a.title, wide: a.wideImage, tall: a.tallImage });
+        });
+        if (list.length >= 18) break;
+      }
+      wallpaperChoices = list;
+      return list;
+    }
+    async function renderWallpaperTab() {
+      const grid = document.getElementById('wall-grid');
+      const prefs = getPrefs();
+      document.getElementById('wall-dim').value = prefs.dim ?? 75;
+      const current = prefs.wallpaper?.id || '';
+      grid.innerHTML = '<div class="info-msg">Caricamento copertine...</div>';
+      let list = [];
+      try { list = await loadWallpaperChoices(); } catch (e) {
+        grid.innerHTML = '<div class="error-box">⚠️ Impossibile caricare le copertine. <button>Riprova</button></div>';
+        grid.querySelector('button').onclick = renderWallpaperTab;
+        return;
+      }
+      // Se lo sfondo attuale viene da una scheda, lo mostriamo in testa
+      if (prefs.wallpaper && !list.some(w => w.id === prefs.wallpaper.id)) list = [prefs.wallpaper, ...list];
+      grid.innerHTML = '';
+      const none = document.createElement('div');
+      none.className = 'wall-item wall-none' + (current ? '' : ' selected');
+      none.dataset.id = '';
+      none.innerText = '🚫 Nessuno';
+      none.onclick = () => setWallpaper(null);
+      grid.appendChild(none);
+      list.forEach(w => {
+        const item = document.createElement('div');
+        item.className = 'wall-item' + (w.id === current ? ' selected' : '');
+        item.dataset.id = w.id;
+        item.style.backgroundImage = `url("${encodeURI(w.wide || w.tall)}")`;
+        item.innerHTML = `<span>${escapeHtml(w.title)}</span>`;
+        item.onclick = () => setWallpaper(w);
+        grid.appendChild(item);
+      });
+    }
+
+    // ---- Avatar (personaggi più amati di 3 anime famosi, da AniList) ----
+    const AVATAR_ANIME = [
+      { id: 21, label: 'One Piece' },
+      { id: 20, label: 'Naruto' },
+      { id: 101922, label: 'Demon Slayer' }
+    ];
+    const EMOJI_AVATARS = ['🦊', '🐉', '🍥', '⚔️', '🌸', '🍙', '👹', '🐱'];
+    async function loadAvatarChoices() {
+      const cached = readJson('binge_avatar_cache', null);
+      if (cached && Date.now() - cached.time < 7 * 86400000) return cached.groups;
+      const q = 'query{' + AVATAR_ANIME.map((a, i) => `a${i}:Media(id:${a.id}){characters(sort:FAVOURITES_DESC,perPage:6){nodes{id name{full} image{medium}}}}`).join(' ') + '}';
+      const data = await anilistQuery(q, {});
+      const groups = AVATAR_ANIME.map((a, i) => ({
+        label: a.label,
+        chars: (data[`a${i}`]?.characters?.nodes || []).filter(c => c.image?.medium).map(c => ({ id: `al${c.id}`, name: c.name.full, image: c.image.medium }))
+      }));
+      writeJson('binge_avatar_cache', { time: Date.now(), groups });
+      return groups;
+    }
+    function renderMenuButton() {
+      const btn = document.getElementById('main-menu-btn');
+      if (!currentUser) { btn.innerText = 'Accedi ▼'; return; }
+      const av = getPrefs().avatar;
+      let pic = '👤 ';
+      if (av?.image) pic = `<img class="avatar-mini" src="${escapeHtml(av.image)}" alt="" onerror="this.remove()">`;
+      else if (av?.emoji) pic = `${av.emoji} `;
+      btn.innerHTML = `${pic}${escapeHtml(currentUser)}&nbsp;▼`;
+    }
+    function setAvatar(av) {
+      savePrefs({ avatar: av });
+      renderMenuButton();
+      document.querySelectorAll('#avatar-content .avatar-item').forEach(el => el.classList.toggle('selected', el.dataset.id === (av?.id || '')));
+      showToast(av ? `Avatar scelto: ${av.name}` : 'Avatar rimosso.');
+    }
+    async function renderAvatarTab() {
+      const box = document.getElementById('avatar-content');
+      if (!currentUser) {
+        box.innerHTML = '<div class="info-msg" style="cursor:pointer" onclick="closeCustomModal();openAuthModal()">🔑 Accedi per scegliere un avatar per il tuo profilo.</div>';
+        return;
+      }
+      const current = getPrefs().avatar?.id || '';
+      const item = (av, inner) => `<div class="avatar-item${av.id === current ? ' selected' : ''}" data-id="${escapeHtml(av.id)}">${inner}<div>${escapeHtml(av.name)}</div></div>`;
+      let html = '<div class="custom-section-title">Semplici</div><div class="avatar-grid" id="avatar-emoji-grid">' +
+        item({ id: '' , name: 'Nessuno' }, '<div class="avatar-emoji">👤</div>') +
+        EMOJI_AVATARS.map((e, i) => item({ id: `em${i}`, name: '' }, `<div class="avatar-emoji">${e}</div>`)).join('') + '</div>';
+      box.innerHTML = html + '<div class="info-msg">Caricamento personaggi...</div>';
+      let groups = [];
+      try { groups = await loadAvatarChoices(); } catch (e) {
+        box.innerHTML = html + '<div class="error-box">⚠️ Impossibile caricare i personaggi. <button>Riprova</button></div>';
+        box.querySelector('.error-box button').onclick = renderAvatarTab;
+        bindAvatarClicks([]);
+        return;
+      }
+      groups.forEach(g => {
+        html += `<div class="custom-section-title">${escapeHtml(g.label)}</div><div class="avatar-grid">` +
+          g.chars.map(c => item(c, `<img src="${escapeHtml(c.image)}" alt="" loading="lazy">`)).join('') + '</div>';
+      });
+      box.innerHTML = html;
+      bindAvatarClicks(groups.flatMap(g => g.chars));
+    }
+    function bindAvatarClicks(chars) {
+      document.querySelectorAll('#avatar-content .avatar-item').forEach(el => {
+        el.onclick = () => {
+          const id = el.dataset.id;
+          if (!id) return setAvatar(null);
+          if (id.startsWith('em')) { const e = EMOJI_AVATARS[+id.slice(2)]; return setAvatar({ id, name: e, emoji: e }); }
+          const c = chars.find(c => c.id === id);
+          if (c) setAvatar({ id: c.id, name: c.name, image: c.image });
+        };
+      });
+    }
+
+    // ---- Icona dell'app ----
+    const APP_ICONS = {
+      classica: 'Classica', sakura: 'Sakura', torii: 'Torii al tramonto',
+      neon: 'Neon Tokyo', shonen: 'Shōnen', luna: 'Notte di luna'
+    };
+    function currentAppIcon() {
+      const v = localStorage.getItem('binge_app_icon');
+      return APP_ICONS[v] ? v : 'classica';
+    }
+    // Aggiorna manifest e icone della pagina: il telefono li legge quando si aggiunge l'app alla schermata Home
+    function applyAppIcon() {
+      const name = currentAppIcon();
+      const dir = `icons/temi/${name}/`;
+      document.querySelector('link[rel="manifest"]').href = name === 'classica' ? 'manifest.webmanifest' : `manifest-${name}.webmanifest`;
+      document.querySelector('link[rel="apple-touch-icon"]').href = dir + 'apple-touch-icon.png';
+      document.querySelector('link[rel="icon"][type="image/svg+xml"]').href = dir + 'icon.svg';
+    }
+    function appIconLink(name) {
+      return location.origin + location.pathname + (name === 'classica' ? '' : `?icona=${name}`);
+    }
+    function setAppIcon(name) {
+      localStorage.setItem('binge_app_icon', name);
+      applyAppIcon();
+      document.querySelectorAll('#icon-grid .icon-item').forEach(el => el.classList.toggle('selected', el.dataset.name === name));
+      renderIconNote();
+    }
+    function renderIconTab() {
+      const grid = document.getElementById('icon-grid');
+      const current = currentAppIcon();
+      grid.innerHTML = Object.entries(APP_ICONS).map(([n, label]) =>
+        `<div class="icon-item${n === current ? ' selected' : ''}" data-name="${n}" onclick="setAppIcon('${n}')"><img src="icons/temi/${n}/icon-192.png" alt=""><div>${escapeHtml(label)}</div></div>`).join('');
+      renderIconNote();
+    }
+    function renderIconNote() {
+      const note = document.getElementById('icon-note');
+      const name = currentAppIcon();
+      const link = appIconLink(name);
+      const linkBox = `<div style="display:flex;gap:6px;margin-top:8px"><input class="search-input" style="min-width:0;font-size:0.75rem;padding:8px" readonly value="${escapeHtml(link)}"><button class="hero-btn" onclick="copyText('${escapeHtml(link)}')">Copia</button></div>`;
+      if (!isStandalone()) {
+        note.innerHTML = `✅ Icona <b>${escapeHtml(APP_ICONS[name])}</b> pronta. Ora aggiungi BINGE alla schermata Home ` +
+          `(${isIOS() ? 'Safari → <b>Condividi</b> → <b>Aggiungi alla schermata Home</b>' : 'Chrome → menu <b>⋮</b> → <b>Installa app</b>'}) e avrà questa icona.<br>` +
+          `Se l'avevi già installata, rimuovila prima dalla schermata Home.`;
+        return;
+      }
+      if (isIOS()) {
+        note.innerHTML = `📱 Su iPhone l'icona si cambia solo reinstallando l'app:<br>
+          1. <b>Prima fai un backup dei preferiti</b>: menu → <b>☁️ Sincronizza Dispositivi</b> → <b>Genera codice</b> (togliendo l'app da iPhone i suoi dati vengono cancellati).<br>
+          2. Copia questo link, poi tieni premuta l'icona BINGE → <b>Rimuovi app</b>.<br>
+          3. Apri il link in <b>Safari</b> → <b>Condividi</b> → <b>Aggiungi alla schermata Home</b>.<br>
+          4. Nella nuova app crea l'account e importa il codice.${linkBox}`;
+      } else {
+        note.innerHTML = `📱 Su Android l'icona si cambia reinstallando l'app:<br>
+          1. <b>Per sicurezza fai un backup dei preferiti</b>: menu → <b>☁️ Sincronizza Dispositivi</b> → <b>Genera codice</b>.<br>
+          2. Copia questo link, poi tieni premuta l'icona BINGE → <b>Disinstalla</b>.<br>
+          3. Apri il link in <b>Chrome</b> → menu <b>⋮</b> → <b>Installa app</b>.<br>
+          4. Se account o preferiti non ci sono più, ricreali e importa il codice.${linkBox}`;
+      }
+    }
+    async function copyText(text) {
+      try { await navigator.clipboard.writeText(text); showToast('Link copiato!'); }
+      catch (e) { showToast('Copia non riuscita: tieni premuto sul link per copiarlo.', true); }
+    }
+
+    // ---- Finestra Personalizza ----
+    function openCustomModal(tab = 'wall') {
+      closeOverlays();
+      document.getElementById('custom-modal').style.display = 'flex';
+      showCustomTab(tab);
+    }
+    function closeCustomModal() { document.getElementById('custom-modal').style.display = 'none'; }
+    function showCustomTab(tab) {
+      document.querySelectorAll('.custom-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
+      ['wall', 'avatar', 'icon'].forEach(t => document.getElementById(`custom-tab-${t}`).style.display = t === tab ? 'block' : 'none');
+      if (tab === 'wall') renderWallpaperTab();
+      if (tab === 'avatar') renderAvatarTab();
+      if (tab === 'icon') renderIconTab();
+    }
+
+    // Link con ?icona=nome: imposta l'icona prima dell'installazione
+    (function readIconFromUrl() {
+      const params = new URLSearchParams(location.search);
+      const name = params.get('icona');
+      if (name && APP_ICONS[name]) localStorage.setItem('binge_app_icon', name);
+      applyAppIcon();
+    })();
 
     // ================== APP SUL TELEFONO (PWA) ==================
     function isStandalone() {
