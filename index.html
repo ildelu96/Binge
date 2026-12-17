@@ -718,6 +718,17 @@
     .trailer-box { max-width: 860px !important; padding: 12px !important; }
     .trailer-frame { position: relative; width: 100%; padding-top: 56.25%; border-radius: 8px; overflow: hidden; background: #000; }
     .trailer-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+    .backup-banner {
+      display: flex; align-items: center; gap: 10px; margin: 18px 4% 0; padding: 12px 14px; border-radius: 14px;
+      background: linear-gradient(135deg, rgba(14, 165, 233, 0.16), rgba(124, 58, 237, 0.16)); border: 1px solid rgba(56, 189, 248, 0.4);
+      font-size: 0.85rem; color: #e2e8f0;
+    }
+    .backup-banner .bb-text { flex: 1; line-height: 1.35; }
+    .backup-banner button { flex-shrink: 0; }
+    .bb-save { background: var(--accent-blue); color: #0f172a; border: none; border-radius: 18px; padding: 8px 13px; font-weight: 800; cursor: pointer; font-size: 0.8rem; }
+    .bb-close { background: none; border: none; color: #94a3b8; font-size: 1.2rem; cursor: pointer; padding: 0 4px; }
+    .backup-status { background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 10px; font-size: 0.82rem; color: #cbd5e1; margin: 12px 0 6px; }
+    .link-btn { background: none; border: none; color: var(--accent-blue); font-weight: 700; cursor: pointer; margin-top: 14px; font-size: 0.85rem; }
     @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
   </style>
 </head>
@@ -794,6 +805,12 @@
     </div>
 
     <div id="mainRows">
+      <div class="backup-banner" id="backup-banner" style="display:none;">
+        <span style="font-size:1.4rem;">💾</span>
+        <div class="bb-text" id="backup-banner-text"></div>
+        <button class="bb-save" onclick="saveBackup()">Salva ora</button>
+        <button class="bb-close" title="Più tardi" onclick="snoozeBackupBanner()">×</button>
+      </div>
       <!-- CONTINUA A GUARDARE (anime iniziati) -->
       <div class="row-container" id="continue-container" style="display:none;">
         <div class="row-title">▶️ Continua a guardare</div>
@@ -961,12 +978,30 @@
       <input type="password" id="auth-password" placeholder="Password" class="search-input auth-input" autocomplete="current-password" onkeydown="if(event.key==='Enter')handleLogin()">
       <button class="action-btn" onclick="handleLogin()">🔑 Accedi</button>
       <button class="action-btn btn-secondary" onclick="handleRegister()">📝 Crea un nuovo account</button>
+      <button class="link-btn" onclick="pickBackupFile()">📂 Hai un backup? Ripristina il tuo profilo</button>
       <p id="auth-app-note" style="display:none; font-size: 0.75rem; color: #94a3b8; margin-top: 12px; line-height: 1.5;">
         ℹ️ L'app installata ha una memoria separata dal browser: se avevi già un account sul sito, creane uno qui e
         trasferisci i preferiti con <b>☁️ Sincronizza Dispositivi</b>.
       </p>
     </div>
   </div>
+
+  <!-- MODAL BACKUP -->
+  <div class="modal" id="backup-modal">
+    <div class="modal-content">
+      <span class="close-btn" onclick="closeModal('backup-modal')">&times;</span>
+      <h2 style="margin-bottom: 10px; color: var(--accent-blue);">💾 Backup e ripristino</h2>
+      <p style="font-size: 0.8rem; color: #94a3b8; line-height: 1.5;">
+        I dati di BINGE sono salvati solo su questo dispositivo: se cancelli cookie e dati dei siti, spariscono.
+        Salva un file di backup (su Drive, nei file del telefono o mandalo a te stesso su WhatsApp) e potrai ripristinare
+        profilo, preferiti, episodi visti, voti e impostazioni in un attimo, anche su un altro dispositivo.
+      </p>
+      <div class="backup-status" id="backup-status"></div>
+      <button class="action-btn" onclick="saveBackup()">💾 Salva backup</button>
+      <button class="action-btn btn-secondary" onclick="pickBackupFile()">📂 Ripristina da file</button>
+    </div>
+  </div>
+  <input type="file" id="backup-file" accept=".json,application/json" style="display:none;" onchange="restoreFromFile(this)">
 
   <!-- MODAL CLOUD SYNC -->
   <div class="modal" id="cloud-modal">
@@ -1568,7 +1603,7 @@
     });
     document.querySelectorAll('.modal').forEach(m => m.addEventListener('click', (e) => { if (e.target === m) closeModal(m.id); }));
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { closeAuthModal(); closeCloudModal(); closeCustomModal(); closeOverlays(); ['rating-modal', 'share-modal', 'trailer-modal'].forEach(closeModal); }
+      if (e.key === 'Escape') { closeAuthModal(); closeCloudModal(); closeCustomModal(); closeOverlays(); ['rating-modal', 'share-modal', 'trailer-modal', 'backup-modal'].forEach(closeModal); }
     });
 
     // ================== AUTENTICAZIONE ==================
@@ -1595,6 +1630,7 @@
         document.getElementById('auth-menu-items').innerHTML = `
           <div class="dropdown-item" onclick="openCustomModal()">🎨 Personalizza (sfondo, avatar, icona)</div>
           ${titleModeMenuItem()}
+          <div class="dropdown-item" onclick="openBackupModal()">💾 Backup e ripristino</div>
           <div class="dropdown-item" onclick="openCloudModal()">☁️ Sincronizza Dispositivi</div>
           <div class="dropdown-item" onclick="checkFavoritesUpdates(true)">🔄 Controlla nuovi episodi</div>
           <div class="dropdown-item" id="sys-notif-item" onclick="enableSystemNotifications()">${systemNotifLabel()}</div>
@@ -1606,6 +1642,7 @@
         document.getElementById('main-menu-btn').innerText = 'Accedi ▼';
         document.getElementById('favorites-title').innerText = '❤️ I Tuoi Preferiti (Accedi per salvare)';
         document.getElementById('auth-menu-items').innerHTML = `<div class="dropdown-item" onclick="openAuthModal()">🔑 Accedi / Registrati</div>
+          <div class="dropdown-item" onclick="pickBackupFile()">📂 Ripristina un backup</div>
           <div class="dropdown-item" onclick="openCustomModal()">🎨 Personalizza (sfondo, icona)</div>
           ${titleModeMenuItem()}${installMenuItem()}`;
       }
@@ -1617,6 +1654,8 @@
       loadRecommendations();
       refreshSaveButton();
 
+      updateBackupBanner();
+      if (currentUser) requestPersistentStorage();
       clearInterval(notifInterval);
       if (currentUser) {
         checkFavoritesUpdates(false);
@@ -2145,6 +2184,7 @@
     }
 
     function renderFavoritesRow() {
+      updateBackupBanner();
       const container = document.getElementById('row-favorites');
       container.innerHTML = '';
       if (!currentUser) {
@@ -2855,6 +2895,7 @@
     }
 
     function renderWatchRows() {
+      updateBackupBanner();
       const listRow = document.getElementById('row-towatch');
       const doneRow = document.getElementById('row-watched');
       const contRow = document.getElementById('row-continue');
@@ -3482,6 +3523,129 @@
         container.innerHTML = '<div class="error-box">⚠️ Errore nel caricamento. <button>Riprova</button></div>';
         container.querySelector('button').onclick = loadSeasonRow;
       }
+    }
+
+    // ================== BACKUP E RIPRISTINO (file) ==================
+    // Tutto ciò che appartiene a un profilo: account (hash della password) + questi dati
+    const BACKUP_PARTS = ['saved', 'notifs', 'notif_keys', 'tracking', 'watch', 'towatch', 'prefs'];
+    const BACKUP_DEVICE = ['app_icon', 'title_mode', 'hide_filler'];
+
+    function lastBackupAt(user = currentUser) { return +localStorage.getItem(`binge_last_backup_${user}`) || 0; }
+    function agoLabel(ts) {
+      if (!ts) return 'mai';
+      const days = Math.floor((Date.now() - ts) / 86400000);
+      if (days <= 0) return 'oggi';
+      if (days === 1) return 'ieri';
+      return `${days} giorni fa`;
+    }
+    function hasUserData() {
+      return savedList.length > 0 || toWatchList.length > 0 || Object.keys(watchData.eps).length > 0 ||
+             Object.keys(watchData.done).length > 0 || Object.keys(watchData.ratings || {}).length > 0;
+    }
+
+    function openBackupModal() {
+      if (!currentUser) return openAuthModal();
+      closeOverlays();
+      const counts = `${savedList.length} preferiti · ${toWatchList.length} da vedere · ${Object.keys(watchData.done).length} visti · ${Object.keys(watchData.ratings || {}).length} voti`;
+      document.getElementById('backup-status').innerHTML = `👤 <b>${escapeHtml(currentUser)}</b><br>${counts}<br>🕒 Ultimo backup: <b>${agoLabel(lastBackupAt())}</b>`;
+      document.getElementById('backup-modal').style.display = 'flex';
+    }
+
+    function buildBackup() {
+      const data = {};
+      BACKUP_PARTS.forEach(part => {
+        const raw = localStorage.getItem(`binge_${part}_${currentUser}`);
+        if (raw !== null) { try { data[part] = JSON.parse(raw); } catch (e) {} }
+      });
+      const device = {};
+      BACKUP_DEVICE.forEach(k => { const v = localStorage.getItem(`binge_${k}`); if (v !== null) device[k] = v; });
+      return { app: 'binge', v: 1, user: currentUser, exportedAt: new Date().toISOString(), account: usersDb[currentUser] || null, data, device };
+    }
+
+    async function saveBackup() {
+      if (!currentUser) return openAuthModal();
+      const json = JSON.stringify(buildBackup());
+      const name = `binge-backup-${currentUser}-${toIsoDate(new Date())}.json`;
+      let done = false;
+      // Sul telefono: foglio di condivisione (salva su Drive, File, WhatsApp...)
+      try {
+        const file = new File([json], name, { type: 'application/json' });
+        if (window.matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: 'Backup BINGE' });
+          done = true;
+        }
+      } catch (e) {
+        if (e.name === 'AbortError') return; // annullato dall'utente
+      }
+      if (!done) {
+        const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+        const a = document.createElement('a');
+        a.href = url; a.download = name;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+      }
+      localStorage.setItem(`binge_last_backup_${currentUser}`, String(Date.now()));
+      closeModal('backup-modal');
+      updateBackupBanner();
+      showToast('💾 Backup salvato! Tienilo al sicuro: ti servirà per ripristinare il profilo.');
+    }
+
+    function pickBackupFile() {
+      const input = document.getElementById('backup-file');
+      input.value = '';
+      input.click();
+    }
+    async function restoreFromFile(input) {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      try {
+        if (file.size > 20 * 1024 * 1024) throw new Error('troppo grande');
+        restoreBackup(JSON.parse(await file.text()));
+      } catch (e) {
+        showToast('File non valido: scegli un backup di BINGE (.json).', true);
+      }
+    }
+    function restoreBackup(b) {
+      if (!b || b.app !== 'binge' || typeof b.user !== 'string' || !/^[\w.\-]{3,}$/.test(b.user) || typeof b.data !== 'object') throw new Error('formato');
+      const user = b.user;
+      const exists = !!usersDb[user];
+      if (exists && !confirm(`Su questo dispositivo esiste già il profilo "${user}".\nSostituire i suoi dati con quelli del backup del ${new Date(b.exportedAt).toLocaleDateString('it-IT')}?`)) return;
+      if (b.account && (b.account.hash || b.account.password !== undefined)) usersDb[user] = b.account;
+      else if (!exists) usersDb[user] = { hash: null, noPassword: true };
+      writeJson('binge_users_db', usersDb);
+      BACKUP_PARTS.forEach(part => {
+        if (part in b.data) writeJson(`binge_${part}_${user}`, b.data[part]);
+        else localStorage.removeItem(`binge_${part}_${user}`);
+      });
+      Object.entries(b.device || {}).forEach(([k, v]) => { if (BACKUP_DEVICE.includes(k) && typeof v === 'string') localStorage.setItem(`binge_${k}`, v); });
+      localStorage.setItem(`binge_last_backup_${user}`, String(Date.parse(b.exportedAt) || Date.now()));
+      closeModal('backup-modal');
+      closeAuthModal();
+      performLogin(user);
+      if (b.device?.title_mode && b.device.title_mode !== titleMode) { titleMode = b.device.title_mode; refreshTitles(); }
+      if (typeof applyAppIcon === 'function' && b.device?.app_icon) { try { applyAppIcon(); } catch (e) {} }
+      showToast(`✅ Profilo "${user}" ripristinato!`);
+    }
+
+    // Promemoria: se ci sono dati e non si fa un backup da 14 giorni
+    function updateBackupBanner() {
+      const el = document.getElementById('backup-banner');
+      if (!currentUser || !hasUserData()) { el.style.display = 'none'; return; }
+      const last = lastBackupAt();
+      const snooze = +localStorage.getItem(`binge_backup_snooze_${currentUser}`) || 0;
+      const due = Date.now() - last > 14 * 86400000 && Date.now() - snooze > 3 * 86400000;
+      el.style.display = due ? 'flex' : 'none';
+      document.getElementById('backup-banner-text').innerHTML = last
+        ? `<b>Ultimo backup ${agoLabel(last)}.</b> Salvane uno nuovo per non perdere i progressi.`
+        : '<b>Proteggi il tuo profilo!</b> Se cancelli i cookie i dati si perdono: salva un backup.';
+    }
+    function snoozeBackupBanner() {
+      localStorage.setItem(`binge_backup_snooze_${currentUser}`, String(Date.now()));
+      updateBackupBanner();
+    }
+    // Chiede al browser di non cancellare i dati in automatico (non protegge dalla pulizia manuale)
+    function requestPersistentStorage() {
+      try { if (navigator.storage?.persist) navigator.storage.persisted().then(p => { if (!p) navigator.storage.persist(); }); } catch (e) {}
     }
 
     // ================== PERSONALIZZAZIONE ==================
