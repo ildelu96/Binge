@@ -421,12 +421,39 @@
     }
     
     .details-poster-area { max-width: 280px; }
-    @media (max-width: 767px) {
-      .details-poster-area { max-width: 190px; margin: 0 auto; width: 100%; }
-      .details-grid { gap: 15px; }
+    .details-poster-area img { width: 100%; border-radius: 12px; border: 1px solid #334155; box-shadow: 0 10px 20px rgba(0,0,0,0.5); }
+    .details-info-area { flex: 1; min-width: 0; }
+
+    /* AZIONI DELLA SCHEDA: riquadri uniformi con icona */
+    .action-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+    .tile-btn {
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+      min-height: 66px; padding: 10px 4px; border-radius: 14px;
+      background: rgba(30, 41, 59, 0.85); border: 1px solid #334155; color: #cbd5e1;
+      font-weight: 700; font-size: 0.72rem; line-height: 1.15; text-align: center; cursor: pointer;
+      transition: transform 0.15s, background 0.2s, border-color 0.2s, color 0.2s;
+      -webkit-tap-highlight-color: transparent;
     }
-    .details-poster-area img { width: 100%; border-radius: 8px; border: 1px solid #334155; box-shadow: 0 10px 20px rgba(0,0,0,0.5); }
-    .details-info-area { flex: 1; }
+    .tile-btn .ico { font-size: 1.35rem; line-height: 1; }
+    .tile-btn:hover { border-color: #64748b; transform: translateY(-1px); }
+    .tile-btn:active { transform: scale(0.96); }
+    .tile-btn:disabled { opacity: 0.7; cursor: wait; }
+    .tile-btn.on-fav { background: rgba(225, 29, 72, 0.16); border-color: #f43f5e; color: #fecdd3; }
+    .tile-btn.on-list { background: rgba(124, 58, 237, 0.18); border-color: #8b5cf6; color: #ddd6fe; }
+    .tile-btn.on-done { background: rgba(22, 163, 74, 0.18); border-color: #22c55e; color: #bbf7d0; }
+    .series-link {
+      width: 100%; margin-top: 8px; padding: 10px 12px; border-radius: 12px;
+      background: transparent; border: 1px dashed #475569; color: #94a3b8;
+      font-weight: 600; font-size: 0.78rem; cursor: pointer; transition: all 0.2s;
+    }
+    .series-link:hover { border-color: #94a3b8; color: #e2e8f0; }
+    .series-link.on { border-style: solid; border-color: #22c55e; color: #86efac; background: rgba(22, 163, 74, 0.08); }
+    @media (max-width: 767px) {
+      .details-poster-area { max-width: 440px; margin: 0 auto; width: 100%; }
+      .details-poster-area img { max-width: 190px; display: block; margin: 0 auto; }
+      .details-grid { gap: 15px; }
+      .action-grid { grid-template-columns: repeat(4, 1fr); }
+    }
     .details-title { font-size: 2rem; margin-bottom: 10px; }
     
     .details-meta { display: flex; gap: 15px; font-size: 0.9rem; color: var(--accent-blue); font-weight: 700; margin-bottom: 15px; }
@@ -451,27 +478,44 @@
     .details-desc { font-size: 0.95rem; color: #cbd5e1; line-height: 1.6; margin-bottom: 30px; }
     
     .episodes-container { display: flex; flex-direction: column; gap: 10px; margin-top: 15px; }
-    .episode-card { background: #1e293b; padding: 15px; border-radius: 8px; border: 1px solid #334155; display: flex; justify-content: space-between; align-items: center; }
+    .episode-card { background: #1e293b; padding: 14px; border-radius: 12px; border: 1px solid #334155; display: flex; align-items: center; transition: background 0.2s, border-color 0.2s; }
     .ep-title { font-weight: bold; color: #fff; }
     .ep-date { font-size: 0.8rem; color: #94a3b8; }
-    .ep-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
-    .ep-actions { display: flex; gap: 6px; flex-shrink: 0; margin-left: 10px; }
-    .ep-btn {
-      background: #334155; color: #e2e8f0; border: 1px solid #475569; border-radius: 16px;
-      padding: 6px 10px; font-size: 0.75rem; font-weight: 700; cursor: pointer; white-space: nowrap;
+    .ep-info { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+    .ep-check {
+      flex-shrink: 0; width: 34px; height: 34px; border-radius: 50%;
+      border: 2px solid #475569; background: transparent; color: transparent;
+      font-size: 1rem; font-weight: 900; cursor: pointer; display: grid; place-items: center;
+      transition: all 0.2s; margin-right: 12px; -webkit-tap-highlight-color: transparent;
     }
-    .ep-btn:hover { background: #475569; }
-    .ep-btn.on { background: #16a34a; border-color: #22c55e; color: #fff; }
-    .episode-card.watched { border-color: #166534; background: #14231c; }
-    .episode-card.watched .ep-title { color: #86efac; }
-    .watch-progress { font-size: 0.85rem; color: #94a3b8; margin: -4px 0 10px; }
-    .watch-progress b { color: #86efac; }
-    .watch-bar { height: 4px; background: #334155; border-radius: 2px; margin-top: 6px; overflow: hidden; }
-    .watch-bar > div { height: 100%; background: #22c55e; }
-    .action-btn.btn-done { background: #15803d; }
-    .action-btn.btn-done:hover { background: #16a34a; }
-    .action-btn.btn-list { background: #7c3aed; }
-    .action-btn.btn-list:hover { background: #8b5cf6; }
+    .ep-check:hover { border-color: #22c55e; color: rgba(34, 197, 94, 0.5); }
+    .ep-check.on { background: #22c55e; border-color: #22c55e; color: #052e16; }
+    .ep-upto {
+      flex-shrink: 0; margin-left: 10px; background: transparent; border: none; color: #64748b;
+      font-size: 0.72rem; font-weight: 700; cursor: pointer; padding: 6px 4px; white-space: nowrap;
+    }
+    .ep-upto:hover { color: #86efac; }
+    .episode-card.watched { border-color: rgba(34, 197, 94, 0.35); background: rgba(20, 83, 45, 0.18); }
+    .episode-card.watched .ep-title { color: #bbf7d0; }
+    .episode-card.flash { animation: flash 1.4s ease; }
+    @keyframes flash { 0%, 60% { box-shadow: 0 0 0 2px var(--accent-blue); } 100% { box-shadow: none; } }
+
+    .progress-panel {
+      display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+      background: linear-gradient(135deg, rgba(30, 41, 59, 0.95), rgba(15, 23, 42, 0.95));
+      border: 1px solid #334155; border-radius: 14px; padding: 12px 14px; margin-bottom: 14px;
+    }
+    .progress-panel .pp-text { flex: 1; min-width: 150px; font-size: 0.85rem; color: #94a3b8; }
+    .progress-panel .pp-text b { color: #f8fafc; font-size: 1rem; }
+    .progress-panel.done { border-color: rgba(34, 197, 94, 0.4); }
+    .progress-panel.done .pp-text b { color: #86efac; }
+    .watch-bar { height: 6px; background: #334155; border-radius: 3px; margin-top: 7px; overflow: hidden; }
+    .watch-bar > div { height: 100%; background: linear-gradient(90deg, #22c55e, #4ade80); border-radius: 3px; transition: width 0.3s; }
+    .pp-next {
+      background: var(--accent-blue); color: #0f172a; border: none; border-radius: 20px;
+      padding: 8px 14px; font-weight: 800; font-size: 0.8rem; cursor: pointer; white-space: nowrap;
+    }
+    .pp-hint { font-size: 0.8rem; color: #64748b; margin-bottom: 12px; }
     .season-tab.watched::before { content: '✅ '; }
     .watched-badge {
       position: absolute; top: 6px; left: 6px; padding: 3px 6px; border-radius: 4px;
@@ -553,8 +597,7 @@
       .hero-banner { height: 260px; }
       .hero-title { font-size: 1.3rem; }
       .details-title { font-size: 1.5rem; }
-      .episode-card { flex-wrap: wrap; gap: 8px; }
-      .ep-actions { margin-left: 0; }
+      .episode-card { padding: 12px; }
     }
     @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
   </style>
@@ -625,6 +668,12 @@
     </div>
 
     <div id="mainRows">
+      <!-- CONTINUA A GUARDARE (anime iniziati) -->
+      <div class="row-container" id="continue-container" style="display:none;">
+        <div class="row-title">▶️ Continua a guardare</div>
+        <div class="row-posters" id="row-continue"></div>
+      </div>
+
       <!-- 1ª RIGA: NUOVE USCITE -->
       <div class="row-container">
         <div class="row-title">🌟 Nuove Uscite</div>
@@ -638,13 +687,13 @@
       </div>
 
       <!-- DA VEDERE -->
-      <div class="row-container">
+      <div class="row-container" id="towatch-container">
         <div class="row-title"><span id="towatch-title">📌 Da Vedere</span></div>
         <div class="row-posters" id="row-towatch"></div>
       </div>
 
       <!-- GIÀ VISTI -->
-      <div class="row-container">
+      <div class="row-container" id="watched-container">
         <div class="row-title"><span id="watched-title">✅ Già Visti</span></div>
         <div class="row-posters" id="row-watched"></div>
       </div>
@@ -671,11 +720,13 @@
       <!-- Colonna Sinistra: Locandina e Azioni -->
       <div class="details-poster-area">
         <img id="detail-poster" alt="Locandina">
-        <button class="action-btn" id="save-btn" onclick="toggleSaveAnime()">➕ Aggiungi ai Preferiti</button>
-        <button class="action-btn btn-list" id="towatch-btn" onclick="toggleToWatch()">📌 Aggiungi a Da Vedere</button>
-        <button class="action-btn btn-secondary" id="watched-btn" onclick="toggleWatched()">👁️ Segna come già visto</button>
-        <button class="action-btn btn-secondary" id="watched-series-btn" style="display:none;" onclick="toggleSeriesWatched()">👁️ Segna tutta la serie come vista</button>
-        <button class="action-btn btn-secondary" id="wallpaper-btn" onclick="useCurrentAnimeAsWallpaper()">🖼️ Usa come sfondo</button>
+        <div class="action-grid">
+          <button class="tile-btn" id="save-btn" onclick="toggleSaveAnime()"><span class="ico">🤍</span><span>Preferiti</span></button>
+          <button class="tile-btn" id="towatch-btn" onclick="toggleToWatch()"><span class="ico">📌</span><span>Da vedere</span></button>
+          <button class="tile-btn" id="watched-btn" onclick="toggleWatched()"><span class="ico">👁️</span><span>Già visto?</span></button>
+          <button class="tile-btn" id="wallpaper-btn" onclick="useCurrentAnimeAsWallpaper()"><span class="ico">🖼️</span><span>Sfondo</span></button>
+        </div>
+        <button class="series-link" id="watched-series-btn" style="display:none;" onclick="toggleSeriesWatched()">Segna tutta la serie come vista</button>
       </div>
 
       <!-- Colonna Destra: Info, Stagioni ed Episodi -->
@@ -695,7 +746,7 @@
         
         <div>
           <h2 style="font-size: 1.3rem; margin-bottom: 10px; border-bottom: 1px solid #334155; padding-bottom: 10px;">📜 Elenco Puntate</h2>
-          <div class="watch-progress" id="watch-progress" style="display:none;"></div>
+          <div id="watch-progress" style="display:none;"></div>
           <div class="episodes-container" id="detail-episodes-list">
             <!-- Popolato da JS -->
           </div>
@@ -1826,12 +1877,12 @@
       const card = document.createElement('div');
       card.className = 'netflix-card';
       card.title = anime.title;
-      card.onclick = () => openDetails(opts.openId || anime.id);
+      card.onclick = () => opts.openAt ? openAtNextEpisode(anime.id) : openDetails(opts.openId || anime.id);
       card.innerHTML = `
         <img src="${escapeHtml(anime.coverImage || PLACEHOLDER_POSTER)}" alt="${escapeHtml(anime.title)}" loading="lazy" data-title-id="${escapeHtml(anime.id)}">
         <div class="status-badge ${badge.class}">${badge.label}</div>
         <div class="card-title" data-title-id="${escapeHtml(anime.id)}">${escapeHtml(anime.title)}</div>
-        ${opts.label ? `<div class="card-seasons">📚 ${escapeHtml(opts.label)}</div>` : ''}`;
+        ${opts.label ? `<div class="card-seasons">${/^[\p{L}\d]/u.test(opts.label) ? '📚 ' : ''}${escapeHtml(opts.label)}</div>` : ''}`;
       if (currentUser) {
         const ids = anime.seasons ? anime.seasons.filter(hasStarted).map(x => x.id) : [anime.id];
         if (ids.length && ids.every(isDone)) {
@@ -1887,7 +1938,7 @@
         return;
       }
       if (savedList.length === 0) {
-        container.innerHTML = '<div class="info-msg">Nessun anime nei preferiti. Apri una scheda e premi "Aggiungi ai Preferiti".</div>';
+        container.innerHTML = '<div class="info-msg">Nessun anime nei preferiti. Apri una scheda e tocca il cuore 🤍 Preferiti.</div>';
         return;
       }
       // Una sola card per serie: apre la stagione più recente (le altre sono nelle schede "stagioni")
@@ -2053,7 +2104,7 @@
           document.getElementById('detail-title').innerText = 'Anime non trovato';
           document.getElementById('detail-description').innerText = 'Impossibile caricare la scheda. Controlla la connessione e riprova.';
           document.getElementById('detail-episodes-list').innerHTML = '';
-          document.getElementById('save-btn').style.display = 'none';
+          document.querySelector('.action-grid').style.display = 'none';
           return;
         }
       }
@@ -2078,7 +2129,7 @@
       document.getElementById('detail-episodes').innerText = `📺 ${anime.episodes || 'N.D.'}${year}`;
       document.getElementById('detail-status').innerText = statusLabel(anime.status);
       document.getElementById('detail-description').innerText = anime.synopsis;
-      document.getElementById('save-btn').style.display = '';
+      document.querySelector('.action-grid').style.display = '';
       refreshSaveButton();
     }
 
@@ -2093,14 +2144,14 @@
     function refreshSaveButton() {
       const saveBtn = document.getElementById('save-btn');
       if (!currentUser) {
-        saveBtn.innerText = '🔒 Accedi per Salvare';
+        setTile(saveBtn, '🤍', 'Preferiti', '', 'Accedi per salvare nei preferiti');
         saveBtn.onclick = openAuthModal;
       } else {
         const series = findSeries(selectedAnimeId);
         const multi = series && series.seasons.length > 1;
-        saveBtn.innerText = savingSeries ? '⏳ Aggiungo tutte le stagioni...'
-          : series ? (multi ? `❌ Rimuovi serie dai Preferiti (${seriesLabel(series)})` : '❌ Rimuovi dai Preferiti')
-          : '➕ Aggiungi ai Preferiti';
+        if (savingSeries) setTile(saveBtn, '⏳', 'Salvo...', '', 'Aggiungo tutte le stagioni');
+        else if (series) setTile(saveBtn, '❤️', 'Preferito', 'on-fav', multi ? `Nei preferiti tutta la serie (${seriesLabel(series)}). Tocca per rimuovere.` : 'Nei preferiti. Tocca per rimuovere.');
+        else setTile(saveBtn, '🤍', 'Preferiti', '', 'Aggiungi ai preferiti (tutte le stagioni)');
         saveBtn.disabled = savingSeries;
         saveBtn.onclick = toggleSaveAnime;
       }
@@ -2204,22 +2255,21 @@
         div.innerHTML = `<div class="ep-info"><span class="ep-title">Ep. ${escapeHtml(ep.num)}: ${escapeHtml(ep.title)}</span><span class="ep-date${cls}">${escapeHtml(dateText)}</span></div>`;
         if (typeof ep.num === 'number') {
           div.dataset.ep = ep.num;
-          const actions = document.createElement('div');
-          actions.className = 'ep-actions';
-          const btn = document.createElement('button');
-          btn.className = 'ep-btn ep-watch';
-          btn.title = 'Segna questo episodio come visto';
-          btn.onclick = () => toggleEpisode(anime, ep.num);
-          actions.appendChild(btn);
+          const check = document.createElement('button');
+          check.className = 'ep-check';
+          check.textContent = '✓';
+          check.title = 'Segna questo episodio come visto';
+          check.setAttribute('aria-label', `Episodio ${ep.num} visto`);
+          check.onclick = () => toggleEpisode(anime, ep.num);
+          div.prepend(check);
           if (ep.num > 1) {
             const upTo = document.createElement('button');
-            upTo.className = 'ep-btn';
-            upTo.textContent = '⏩ Fin qui';
+            upTo.className = 'ep-upto';
+            upTo.textContent = '⏩ fin qui';
             upTo.title = `Segna come visti gli episodi da 1 a ${ep.num}`;
             upTo.onclick = () => watchUpTo(anime, ep.num);
-            actions.appendChild(upTo);
+            div.appendChild(upTo);
           }
-          div.appendChild(actions);
         }
         return div;
       }
@@ -2335,14 +2385,15 @@
     // ================== GIÀ VISTI / DA VEDERE ==================
     // binge_watch_<utente> = { eps: { idAnime: [numeri episodi visti] }, done: { idAnime: {anime, at} } }
     // binge_towatch_<utente> = [ anime... ] (lista "Da vedere")
-    let watchData = { eps: {}, done: {} };
+    let watchData = { eps: {}, done: {}, info: {} };
+    let pendingScrollEp = null; // { id, ep }: dopo l'apertura della scheda scorre al prossimo episodio
     let toWatchList = [];
     let currentSeriesEntries = [];
 
     function loadWatchData() {
-      if (!currentUser) { watchData = { eps: {}, done: {} }; toWatchList = []; return; }
+      if (!currentUser) { watchData = { eps: {}, done: {}, info: {} }; toWatchList = []; return; }
       const w = readJson(`binge_watch_${currentUser}`, {});
-      watchData = { eps: w.eps || {}, done: w.done || {} };
+      watchData = { eps: w.eps || {}, done: w.done || {}, info: w.info || {} };
       toWatchList = readJson(`binge_towatch_${currentUser}`, []).filter(a => a && a.id);
     }
     function saveWatchData() {
@@ -2439,6 +2490,8 @@
     function setEpisodes(anime, nums, watched) {
       const set = new Set(watchedEps(anime.id));
       nums.forEach(n => watched ? set.add(n) : set.delete(n));
+      watchData.info = watchData.info || {};
+      watchData.info[anime.id] = { ...slimAnime(anime), subtype: anime.subtype || '', at: Date.now() };
       if (set.size) watchData.eps[anime.id] = [...set].sort((a, b) => a - b); else delete watchData.eps[anime.id];
       const total = totalEpisodes(anime);
       if (watched && total && !isDone(anime.id) && [...set].filter(n => n <= total).length >= total) {
@@ -2459,32 +2512,72 @@
       showToast(`👁️ Segnati come visti gli episodi 1-${num}.`);
     }
 
+    function nextEpisodeOf(id) {
+      const seen = new Set(watchedEps(id));
+      let n = 1;
+      while (seen.has(n)) n++;
+      return n;
+    }
+    function openAtNextEpisode(id) {
+      pendingScrollEp = { id, ep: nextEpisodeOf(id) };
+      openDetails(id);
+    }
     function refreshEpisodeMarks() {
       const seen = new Set(currentUser ? watchedEps(selectedAnimeId) : []);
       document.querySelectorAll('#detail-episodes-list .episode-card[data-ep]').forEach(card => {
         const n = +card.dataset.ep;
         const on = seen.has(n);
         card.classList.toggle('watched', on);
-        const btn = card.querySelector('.ep-watch');
-        if (btn) { btn.classList.toggle('on', on); btn.textContent = on ? '✅ Visto' : '👁️ Visto?'; }
+        const btn = card.querySelector('.ep-check');
+        if (btn) { btn.classList.toggle('on', on); btn.setAttribute('aria-pressed', on ? 'true' : 'false'); }
       });
       updateWatchProgress();
+      if (pendingScrollEp && pendingScrollEp.id === selectedAnimeId &&
+          document.querySelector(`#detail-episodes-list .episode-card[data-ep="${pendingScrollEp.ep}"]`)) {
+        const ep = pendingScrollEp.ep;
+        pendingScrollEp = null;
+        setTimeout(() => scrollToEpisode(ep), 300);
+      }
     }
 
+    // Pannello "Il tuo progresso" sopra le puntate, con il pulsante per andare al prossimo episodio
     function updateWatchProgress() {
       const el = document.getElementById('watch-progress');
       const anime = animeCache.get(selectedAnimeId) || savedSeason(selectedAnimeId);
-      const count = currentUser ? watchedEps(selectedAnimeId).length : 0;
-      const done = currentUser && isDone(selectedAnimeId);
-      if (!anime || (!count && !done)) { el.style.display = 'none'; return; }
+      const hasEpisodes = !!document.querySelector('#detail-episodes-list .episode-card[data-ep]');
+      if (!currentUser || !anime || !hasEpisodes) { el.style.display = 'none'; return; }
+      const seen = new Set(watchedEps(selectedAnimeId));
+      const done = isDone(selectedAnimeId);
       const total = totalEpisodes(anime);
-      const shown = total ? Math.min(count, total) : count;
-      const pct = total ? Math.round(shown / total * 100) : 0;
+      const count = total ? [...seen].filter(n => n <= total).length : seen.size;
       el.style.display = 'block';
-      el.innerHTML = done && (!total || shown >= total) ? '✅ <b>Già visto</b>' + (total > 1 ? ` · tutti i ${total} episodi` : '')
-        : `👁️ Visti <b>${shown}</b>${total ? ` di ${total}` : ''} episodi` + (total ? `<div class="watch-bar"><div style="width:${pct}%"></div></div>` : '');
+      if (!count && !done) {
+        el.innerHTML = '<div class="pp-hint">💡 Tocca il cerchio ◯ accanto a una puntata per segnarla come vista, oppure "⏩ fin qui" per segnare anche le precedenti.</div>';
+        return;
+      }
+      const pct = total ? Math.min(100, Math.round(count / total * 100)) : 0;
+      const next = [...document.querySelectorAll('#detail-episodes-list .episode-card[data-ep]')].map(c => +c.dataset.ep).find(n => !seen.has(n));
+      const finished = done && (!total || count >= total);
+      el.innerHTML = `<div class="progress-panel ${finished ? 'done' : ''}">
+          <div class="pp-text">${finished ? '✅ <b>Completato!</b>' + (total > 1 ? ` Hai visto tutti i ${total} episodi` : '')
+            : `Il tuo progresso: <b>${count}${total ? ` / ${total}` : ''}</b> episodi visti`}
+            ${total ? `<div class="watch-bar"><div style="width:${finished ? 100 : pct}%"></div></div>` : ''}</div>
+          ${!finished && next ? `<button class="pp-next" onclick="scrollToEpisode(${next})">▶ Prossimo: Ep. ${next}</button>` : ''}
+        </div>`;
+    }
+    function scrollToEpisode(n) {
+      const card = document.querySelector(`#detail-episodes-list .episode-card[data-ep="${n}"]`);
+      if (!card) return;
+      card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      card.classList.remove('flash'); void card.offsetWidth; card.classList.add('flash');
     }
 
+    function setTile(btn, icon, label, cls, title) {
+      btn.innerHTML = `<span class="ico">${icon}</span><span>${escapeHtml(label)}</span>`;
+      btn.className = `tile-btn ${cls || ''}`;
+      btn.title = title || label;
+      btn.setAttribute('aria-pressed', cls ? 'true' : 'false');
+    }
     function refreshWatchButtons() {
       const id = selectedAnimeId;
       const wBtn = document.getElementById('watched-btn');
@@ -2493,17 +2586,18 @@
       const anime = animeCache.get(id) || savedSeason(id);
       const isMovie = anime?.subtype === 'movie';
       const done = currentUser && isDone(id);
-      wBtn.textContent = done ? '✅ Già visto (tocca per annullare)' : `👁️ Segna ${isMovie ? 'il film' : 'come'} già visto`;
-      wBtn.className = `action-btn ${done ? 'btn-done' : 'btn-secondary'}`;
+      if (done) setTile(wBtn, '✅', 'Visto', 'on-done', 'Già visto. Tocca per annullare.');
+      else setTile(wBtn, '👁️', 'Già visto?', '', `Segna ${isMovie ? 'il film' : 'la stagione'} come già visto`);
       const listed = currentUser && inToWatch(id);
-      lBtn.textContent = listed ? '📌 Togli da Da Vedere' : '📌 Aggiungi a Da Vedere';
+      if (listed) setTile(lBtn, '📌', 'In lista', 'on-list', 'Nella lista Da vedere. Tocca per togliere.');
+      else setTile(lBtn, '📌', 'Da vedere', '', 'Aggiungi alla lista Da vedere');
       const started = currentSeriesEntries.filter(hasStarted);
       if (started.length > 1 && currentSeriesEntries.some(a => a.id === id)) {
         const allDone = currentUser && started.every(a => isDone(a.id));
         const n = started.filter(a => currentUser && isDone(a.id)).length;
         sBtn.style.display = '';
-        sBtn.textContent = allDone ? '✅ Serie intera vista (tocca per annullare)' : `👁️ Segna tutta la serie come vista${n ? ` (${n}/${started.length})` : ''}`;
-        sBtn.className = `action-btn ${allDone ? 'btn-done' : 'btn-secondary'}`;
+        sBtn.textContent = allDone ? `✅ Hai visto tutta la serie (${started.length}/${started.length})` : `👁️ Segna tutta la serie come vista · ${n}/${started.length}`;
+        sBtn.className = `series-link ${allDone ? 'on' : ''}`;
       } else sBtn.style.display = 'none';
       document.querySelectorAll('#seasons-tabs .season-tab[data-title-id]').forEach(tab => tab.classList.toggle('watched', !!currentUser && isDone(tab.dataset.titleId)));
       updateWatchProgress();
@@ -2512,20 +2606,34 @@
     function renderWatchRows() {
       const listRow = document.getElementById('row-towatch');
       const doneRow = document.getElementById('row-watched');
-      listRow.innerHTML = ''; doneRow.innerHTML = '';
-      if (!currentUser) {
-        document.getElementById('towatch-title').innerText = '📌 Da Vedere';
-        document.getElementById('watched-title').innerText = '✅ Già Visti';
-        listRow.innerHTML = '<div class="info-msg" style="cursor:pointer;" onclick="openAuthModal()">⚠️ Accedi per creare la tua lista Da Vedere.</div>';
-        doneRow.innerHTML = '<div class="info-msg" style="cursor:pointer;" onclick="openAuthModal()">⚠️ Accedi per segnare gli anime già visti.</div>';
-        return;
-      }
+      const contRow = document.getElementById('row-continue');
+      listRow.innerHTML = ''; doneRow.innerHTML = ''; contRow.innerHTML = '';
+      const show = (id, on) => { document.getElementById(id).style.display = on ? '' : 'none'; };
+      if (!currentUser) { show('towatch-container', false); show('watched-container', false); show('continue-container', false); return; }
+
+      // Continua a guardare: iniziati ma non finiti, il più recente per primo
+      const info = watchData.info || {};
+      const started = Object.keys(watchData.eps)
+        .filter(id => watchedEps(id).length && !isDone(id) && (info[id] || animeCache.get(id)))
+        .map(id => info[id] || slimAnime(animeCache.get(id)))
+        .sort((a, b) => (b.at || 0) - (a.at || 0));
+      started.forEach(a => {
+        const next = nextEpisodeOf(a.id);
+        const total = totalEpisodes(a);
+        contRow.appendChild(createCard(a, { openAt: true, label: `▶ Ep. ${next}${total ? ` di ${total}` : ''}` }));
+      });
+      show('continue-container', started.length > 0);
+
+      // Da vedere
+      document.getElementById('towatch-title').innerText = `📌 Da Vedere (${toWatchList.length})`;
+      [...toWatchList].sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0)).forEach(a => {
+        const seen = watchedEps(a.id).length, total = totalEpisodes(a);
+        listRow.appendChild(createCard(a, { label: seen ? `👁️ ${seen}${total ? `/${total}` : ''} visti` : '' }));
+      });
+      show('towatch-container', toWatchList.length > 0);
+
+      // Già visti: una card per serie, titolo della serie, conteggio delle voci viste; il tap apre l'ultima vista
       const done = Object.values(watchData.done).sort((a, b) => (b.at || 0) - (a.at || 0));
-      document.getElementById('towatch-title').innerText = `📌 Da Vedere${toWatchList.length ? ` (${toWatchList.length})` : ''}`;
-      if (toWatchList.length === 0) listRow.innerHTML = '<div class="info-msg">Lista vuota. Apri una scheda e premi "📌 Aggiungi a Da Vedere".</div>';
-      [...toWatchList].sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0)).forEach(a => listRow.appendChild(createCard(a)));
-      if (done.length === 0) doneRow.innerHTML = '<div class="info-msg">Nessun anime visto. Apri una scheda e premi "👁️ Segna come già visto".</div>';
-      // Una card per serie: titolo della serie, conteggio delle stagioni viste, il tap apre l'ultima vista
       const groups = new Map();
       done.forEach(a => {
         const key = a.group || a.id;
@@ -2542,7 +2650,8 @@
         if (items.length < size) card.querySelector('.watched-badge')?.remove();
         doneRow.appendChild(card);
       });
-      document.getElementById('watched-title').innerText = `✅ Già Visti${groups.size ? ` (${groups.size})` : ''}`;
+      document.getElementById('watched-title').innerText = `✅ Già Visti (${groups.size})`;
+      show('watched-container', groups.size > 0);
     }
 
     function mergeWatchData(w, list) {
@@ -2551,6 +2660,8 @@
           if (Array.isArray(nums)) watchData.eps[id] = [...new Set([...(watchData.eps[id] || []), ...nums.filter(n => typeof n === 'number')])].sort((a, b) => a - b);
         });
         Object.entries(w.done || {}).forEach(([id, a]) => { if (a && !watchData.done[id]) watchData.done[id] = { ...a, id }; });
+        watchData.info = watchData.info || {};
+        Object.entries(w.info || {}).forEach(([id, a]) => { if (a && !watchData.info[id]) watchData.info[id] = { ...a, id }; });
       }
       (Array.isArray(list) ? list : []).forEach(a => {
         if (a && a.id && !inToWatch(String(a.id)) && !isDone(String(a.id))) toWatchList.push({ ...a, id: String(a.id) });
