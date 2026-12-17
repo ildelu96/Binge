@@ -419,7 +419,7 @@
     .episodes-container { display: flex; flex-direction: column; gap: 10px; margin-top: 15px; }
     .episode-card { background: #1e293b; padding: 15px; border-radius: 8px; border: 1px solid #334155; display: flex; justify-content: space-between; align-items: center; }
     .ep-title { font-weight: bold; color: #fff; }
-    .ep-date { font-size: 0.8rem; color: #94a3b8; text-transform: capitalize; }
+    .ep-date { font-size: 0.8rem; color: #94a3b8; }
 
     /* TOAST MESSAGE NOTIFICATIONS */
     .toast-container {
@@ -680,6 +680,23 @@
       return d ? d.toLocaleDateString('it-IT', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }) : null;
     }
     function todayStart() { const d = new Date(); d.setHours(0, 0, 0, 0); return d; }
+
+    // Stima la data di un episodio senza data (cadenza settimanale) a partire da un episodio di riferimento.
+    // Usata solo per serie TV recenti, per evitare stime assurde su serie lunghissime.
+    function makeAnchor(anime, datedEpisode) {
+      if (datedEpisode) return { number: datedEpisode.number, date: parseLocalDate(datedEpisode.airdate) };
+      const start = parseLocalDate(anime.startDate);
+      if (!start || anime.subtype !== 'TV') return null;
+      if ((Date.now() - start) > 3 * 365 * 86400000) return null;
+      return { number: 1, date: start };
+    }
+    function estimateAirdate(anchor, num) {
+      if (!anchor || !anchor.date || !num) return null;
+      const d = new Date(anchor.date);
+      d.setDate(d.getDate() + 7 * (num - anchor.number));
+      return d;
+    }
+    function toIsoDate(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
 
     function getPosterImage(attributes) {
       return attributes?.posterImage?.large || attributes?.posterImage?.medium ||
@@ -1047,10 +1064,21 @@
           // Nuovi episodi usciti
           if (anime.status === 'current' || anime.status === 'upcoming' || t.status === 'current') {
             try {
-              const eps = await kitsuFetch(`/anime/${anime.id}/episodes?sort=-number&page[limit]=10`);
-              const aired = (eps.data || [])
-                .map(e => e.attributes)
-                .filter(a => a.number && parseLocalDate(a.airdate) && parseLocalDate(a.airdate) <= today)
+              // Kitsu ignora sort=-number: leggiamo il totale e poi l'ultima pagina
+              const head = await kitsuFetch(`/anime/${anime.id}/episodes?page[limit]=1`);
+              const total = head.meta?.count || 0;
+              const eps = total > 0
+                ? await kitsuFetch(`/anime/${anime.id}/episodes?sort=number&page[limit]=${PAGE_LIMIT}&page[offset]=${Math.max(0, total - PAGE_LIMIT)}`)
+                : { data: [] };
+              const list = (eps.data || []).map(e => e.attributes).filter(a => a.number);
+              const dated = list.filter(a => parseLocalDate(a.airdate)).sort((a, b) => b.number - a.number);
+              const anchor = makeAnchor(anime, dated[0]);
+              const withDates = list.map(a => {
+                const d = parseLocalDate(a.airdate) || estimateAirdate(anchor, a.number);
+                return d ? { ...a, airdate: toIsoDate(d) } : null;
+              }).filter(Boolean);
+              const aired = withDates
+                .filter(a => a.number <= (anime.episodeCount || Infinity) && parseLocalDate(a.airdate) <= today)
                 .sort((a, b) => b.number - a.number);
               const latest = aired[0];
               if (latest) {
@@ -1102,7 +1130,8 @@
     // ================== CAROUSEL ==================
     async function loadHeroCarousel() {
       try {
-        const data = await kitsuFetch('/anime?filter[status]=current&sort=-userCount&page[limit]=6');
+        const year = new Date().getFullYear();
+        const data = await kitsuFetch(`/anime?filter[status]=current&filter[seasonYear]=${year - 1}..${year}&sort=-userCount&page[limit]=6`);
         let list = (data.data || []).map(mapAnime);
         if (list.length === 0) {
           const alt = await kitsuFetch('/anime?sort=popularityRank&page[limit]=6');
@@ -1236,14 +1265,23 @@
       const recent = savedList.slice(-3);
       title.innerText = `🤖 Consigliati per Te (perché ti piace ${recent[recent.length - 1].title})`;
       loadRow(async () => {
-        const counts = {};
+        const counts = {}, sizes = {};
         for (const fav of recent) {
           try {
             const cats = await kitsuFetch(`/anime/${fav.id}/categories?page[limit]=${PAGE_LIMIT}`);
-            (cats.data || []).forEach(c => { const slug = c.attributes?.slug; if (slug) counts[slug] = (counts[slug] || 0) + 1; });
+            (cats.data || []).forEach(c => {
+              const slug = c.attributes?.slug;
+              if (!slug) return;
+              counts[slug] = (counts[slug] || 0) + 1;
+              sizes[slug] = c.attributes.totalMediaCount || 0;
+            });
           } catch (e) {}
         }
-        const top = Object.entries(counts).sort((a, b) => b[1] - a[1]).map(e => e[0]);
+        // Scarta categorie troppo di nicchia; prendi il genere "specifico" e quello "ampio" più ricorrenti
+        const rank = (list) => list.sort((a, b) => counts[b] - counts[a] || sizes[b] - sizes[a]);
+        const specific = rank(Object.keys(counts).filter(k => sizes[k] >= 300 && sizes[k] < 8000));
+        const broad = rank(Object.keys(counts).filter(k => sizes[k] >= 8000));
+        const top = [specific[0], broad[0], ...specific.slice(1), ...broad.slice(1)].filter(Boolean);
         let results = [];
         // Prima con 2 generi in comune, poi con 1 solo se i risultati sono pochi
         for (const cats of [top.slice(0, 2), top.slice(0, 1)]) {
@@ -1262,7 +1300,7 @@
 
     function initHomeData() {
       loadHeroCarousel();
-      loadRow(`/anime?filter[status]=current&sort=-startDate&page[limit]=${PAGE_LIMIT}`, 'row-new-releases');
+      loadRow(`/anime?filter[status]=current&filter[userCount]=150..&sort=-startDate&page[limit]=${PAGE_LIMIT}`, 'row-new-releases');
       loadRow(`/anime?sort=popularityRank&page[limit]=${PAGE_LIMIT}`, 'row-top-ita');
     }
 
@@ -1389,16 +1427,29 @@
       tabsContainer.innerHTML = '';
       tabsContainer.style.display = 'none';
       let entries = [];
-      try {
-        const rel = await kitsuFetch(`/anime/${anime.id}/media-relationships?include=destination&page[limit]=${PAGE_LIMIT}`);
-        const wanted = ['prequel', 'sequel', 'parent_story', 'side_story', 'full_story', 'alternative_version', 'spinoff'];
+      // Segue la catena ufficiale prequel -> sequel (fino a 10 passi per lato)
+      const seen = new Set([anime.id]);
+      async function relations(id, roles) {
+        const rel = await kitsuFetch(`/anime/${id}/media-relationships?filter[role]=${roles}&include=destination&page[limit]=${PAGE_LIMIT}`);
         const destById = new Map((rel.included || []).filter(i => i.type === 'anime').map(i => [String(i.id), i]));
-        (rel.data || []).forEach(r => {
+        return (rel.data || []).map(r => {
           const d = r.relationships?.destination?.data;
-          if (!d || d.type !== 'anime' || !wanted.includes(r.attributes?.role)) return;
-          const item = destById.get(String(d.id));
-          if (item) entries.push(mapAnime(item));
-        });
+          const item = d && d.type === 'anime' ? destById.get(String(d.id)) : null;
+          return item ? { role: r.attributes?.role, anime: mapAnime(item) } : null;
+        }).filter(Boolean);
+      }
+      try {
+        const direct = await relations(anime.id, 'prequel,sequel,parent_story,full_story,side_story');
+        for (const r of direct) if (!seen.has(r.anime.id)) { seen.add(r.anime.id); entries.push(r.anime); }
+        for (const role of ['prequel', 'sequel']) {
+          let cursor = direct.find(r => r.role === role)?.anime;
+          for (let step = 0; cursor && step < 10; step++) {
+            if (token !== detailsRequestToken) return;
+            const next = (await relations(cursor.id, role))[0]?.anime;
+            if (!next || seen.has(next.id)) break;
+            seen.add(next.id); entries.push(next); cursor = next;
+          }
+        }
       } catch (e) {}
 
       if (entries.length === 0) {
@@ -1450,12 +1501,16 @@
       const today = todayStart();
       let rendered = 0;
 
+      let anchor = null;
       function episodeCard(num, title, airdate) {
-        const d = parseLocalDate(airdate);
+        let d = parseLocalDate(airdate);
+        let estimated = false;
+        if (!d && typeof num === 'number') { d = estimateAirdate(anchor, num); estimated = !!d; }
         let dateText = '📅 Data non disponibile', cls = '';
         if (d) {
-          dateText = `📅 ${formatDate(airdate)}`;
-          if (d > today) { dateText = `⏳ In uscita ${formatDate(airdate)}`; cls = ' upcoming'; }
+          const txt = formatDate(toIsoDate(d)) + (estimated ? ' (stima)' : '');
+          dateText = `📅 ${txt}`;
+          if (d > today) { dateText = `⏳ In uscita ${txt}`; cls = ' upcoming'; }
         }
         const div = document.createElement('div');
         div.className = 'episode-card';
@@ -1472,6 +1527,10 @@
           if (offset === 0) container.innerHTML = '';
           totalFromApi = data.meta?.count ?? totalFromApi;
           const eps = data.data || [];
+          // Riferimento per stimare le date mancanti: ultimo episodio con data noto
+          const lastDated = eps.map(e => e.attributes || {}).filter(a => a.number && parseLocalDate(a.airdate)).pop();
+          if (lastDated) anchor = makeAnchor(anime, lastDated);
+          else if (!anchor) anchor = makeAnchor(anime, null);
           eps.forEach(ep => {
             const a = ep.attributes || {};
             const num = a.number ?? '-';
@@ -1485,6 +1544,7 @@
             // Kitsu non ha l'elenco delle puntate: generiamo le card in base al numero ufficiale
             const total = anime.episodeCount;
             if (total) {
+              anchor = makeAnchor(anime, null);
               for (let i = 1; i <= total; i++) container.appendChild(episodeCard(i, `Episodio ${i}`, null));
             } else {
               container.innerHTML = '<div class="info-msg">Elenco puntate non ancora disponibile.</div>';
