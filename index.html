@@ -2,8 +2,19 @@
 <html lang="it">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>BINGE</title>
+  <!-- App installabile sul telefono (PWA) -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="description" content="Scopri anime, segui i preferiti e ricevi notifiche sui nuovi episodi.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="BINGE">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
   <style>
     :root {
       --bg-main: #0f172a;
@@ -17,20 +28,26 @@
       --badge-red: #ef4444;
     }
 
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    /* Spazi per notch / barra di sistema quando è aperta come app */
+    :root { --safe-top: env(safe-area-inset-top, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px); --safe-left: env(safe-area-inset-left, 0px); --safe-right: env(safe-area-inset-right, 0px); }
+    html { overscroll-behavior-y: none; }
+    button, .dropdown-item, .netflix-card, .season-tab, .logo { touch-action: manipulation; }
 
     body {
       font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
       background-color: var(--bg-main);
       color: var(--text-main);
-      padding-bottom: 50px;
+      padding-bottom: calc(50px + var(--safe-bottom));
+      padding-left: var(--safe-left);
+      padding-right: var(--safe-right);
       overflow-x: hidden;
     }
 
     /* HEADER GLOBALE */
     header {
       background: rgba(15, 23, 42, 0.95);
-      padding: 15px 4%;
+      padding: calc(15px + var(--safe-top)) calc(4% + var(--safe-right)) 15px calc(4% + var(--safe-left));
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -121,7 +138,7 @@
 
     /* CONTROLS & SEARCH BAR */
     .controls-container {
-      margin-top: 75px;
+      margin-top: calc(75px + var(--safe-top));
       padding: 15px 4% 5px 4%;
       display: flex;
       gap: 10px;
@@ -136,6 +153,9 @@
       outline: none;
     }
     .search-input { flex: 1; min-width: 200px; }
+    /* 16px evita lo zoom automatico di iPhone quando si tocca un campo */
+    .search-input, .year-select, textarea { font-size: 16px; }
+    .install-steps { text-align: left; font-size: 0.9rem; color: #cbd5e1; line-height: 1.7; margin: 10px 0; padding-left: 20px; }
 
     /* RETTANGOLO GROSSO (HERO CAROUSEL TOP ANIME) */
     .hero-banner {
@@ -290,7 +310,7 @@
     .notif-drawer {
       display: none;
       position: fixed;
-      top: 65px;
+      top: calc(65px + var(--safe-top));
       right: 4%;
       width: 340px;
       max-width: 90vw;
@@ -300,7 +320,7 @@
       z-index: 150;
       box-shadow: 0 10px 25px rgba(0,0,0,0.5);
       padding: 15px;
-      max-height: 450px;
+      max-height: min(450px, calc(100vh - 100px - var(--safe-top)));
       overflow-y: auto;
     }
     .notif-header {
@@ -369,7 +389,7 @@
     .btn-secondary:hover { background: #475569; }
 
     /* LAYOUT PAGINA DETTAGLI FULL PAGE */
-    #view-details { display: none; padding: 85px 4% 40px 4%; }
+    #view-details { display: none; padding: calc(85px + var(--safe-top)) 4% 40px 4%; }
     .back-btn {
       background: transparent;
       color: var(--accent-blue);
@@ -391,6 +411,11 @@
       .details-poster-area { width: 280px; flex-shrink: 0; position: sticky; top: 90px; }
     }
     
+    .details-poster-area { max-width: 280px; }
+    @media (max-width: 767px) {
+      .details-poster-area { max-width: 190px; margin: 0 auto; width: 100%; }
+      .details-grid { gap: 15px; }
+    }
     .details-poster-area img { width: 100%; border-radius: 8px; border: 1px solid #334155; box-shadow: 0 10px 20px rgba(0,0,0,0.5); }
     .details-info-area { flex: 1; }
     .details-title { font-size: 2rem; margin-bottom: 10px; }
@@ -424,7 +449,7 @@
     /* TOAST MESSAGE NOTIFICATIONS */
     .toast-container {
       position: fixed;
-      bottom: 25px;
+      bottom: calc(25px + var(--safe-bottom));
       right: 25px;
       z-index: 300;
       display: flex;
@@ -450,6 +475,12 @@
     @media (min-width: 768px) { .skeleton-card { width: 170px; height: 285px; } }
     @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
     @media (max-width: 600px) {
+      .carousel-arrows { top: 12px; transform: none; justify-content: flex-end; gap: 8px; padding: 0 12px; }
+      .arrow-btn { width: 32px; height: 32px; font-size: 0.75rem; }
+      .hero-content { padding: 20px; }
+      .toast-container { left: 15px; right: 15px; }
+      .search-input { min-width: 0; }
+      .year-select { flex: 1 1 100%; }
       .hero-banner { height: 260px; }
       .hero-title { font-size: 1.3rem; }
       .details-title { font-size: 1.5rem; }
@@ -595,6 +626,10 @@
       <input type="password" id="auth-password" placeholder="Password" class="search-input auth-input" autocomplete="current-password" onkeydown="if(event.key==='Enter')handleLogin()">
       <button class="action-btn" onclick="handleLogin()">🔑 Accedi</button>
       <button class="action-btn btn-secondary" onclick="handleRegister()">📝 Crea un nuovo account</button>
+      <p id="auth-app-note" style="display:none; font-size: 0.75rem; color: #94a3b8; margin-top: 12px; line-height: 1.5;">
+        ℹ️ L'app installata ha una memoria separata dal browser: se avevi già un account sul sito, creane uno qui e
+        trasferisci i preferiti con <b>☁️ Sincronizza Dispositivi</b>.
+      </p>
     </div>
   </div>
 
@@ -612,6 +647,15 @@
       
       <input type="text" id="cloud-import-input" placeholder="Incolla qui il codice da un altro dispositivo" class="search-input auth-input" style="font-size: 0.75rem;">
       <button class="action-btn btn-secondary" onclick="importCloudCode()">📥 Importa da Codice</button>
+    </div>
+  </div>
+
+  <!-- MODAL INSTALLAZIONE APP -->
+  <div class="modal" id="install-modal">
+    <div class="modal-content">
+      <span class="close-btn" onclick="document.getElementById('install-modal').style.display='none'">&times;</span>
+      <h2 style="margin-bottom: 10px; color: var(--accent-blue);">📲 Installa BINGE</h2>
+      <div id="install-steps"></div>
     </div>
   </div>
 
@@ -654,6 +698,76 @@
         }
       }
       throw lastError || new Error('Errore di rete');
+    }
+
+    // ================== ANILIST (date e orari esatti degli episodi) ==================
+    // Kitsu spesso non ha le date degli episodi recenti: le prendiamo da AniList usando la mappatura ufficiale Kitsu -> AniList.
+    const ANILIST_URL = 'https://graphql.anilist.co';
+    const anilistIdMap = readJsonSafe('binge_anilist_map', {});
+    const anilistScheduleCache = new Map(); // anilistId -> Map(episodio -> Date)
+
+    function readJsonSafe(key, fallback) {
+      try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch (e) { return fallback; }
+    }
+
+    async function anilistQuery(query, variables) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10000);
+      try {
+        const res = await fetch(ANILIST_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: JSON.stringify({ query, variables }),
+          signal: controller.signal
+        });
+        if (!res.ok) throw new Error(`AniList HTTP ${res.status}`);
+        const json = await res.json();
+        if (json.errors) throw new Error(json.errors[0]?.message || 'AniList errore');
+        return json.data;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    // Restituisce l'ID AniList di un anime Kitsu (null se non esiste), con cache locale
+    async function getAnilistId(kitsuId) {
+      if (kitsuId in anilistIdMap) return anilistIdMap[kitsuId];
+      let id = null;
+      try {
+        const data = await kitsuFetch(`/anime/${kitsuId}/mappings?page[limit]=${PAGE_LIMIT}`);
+        const maps = (data.data || []).map(m => m.attributes || {});
+        const al = maps.find(m => m.externalSite === 'anilist/anime');
+        if (al && /^\d+$/.test(al.externalId)) id = +al.externalId;
+        else {
+          const mal = maps.find(m => m.externalSite === 'myanimelist/anime');
+          if (mal && /^\d+$/.test(mal.externalId)) {
+            const r = await anilistQuery('query($m:Int){Media(idMal:$m,type:ANIME){id}}', { m: +mal.externalId });
+            id = r?.Media?.id || null;
+          }
+        }
+      } catch (e) {
+        return null; // errore temporaneo: non salviamo in cache
+      }
+      anilistIdMap[kitsuId] = id;
+      try { localStorage.setItem('binge_anilist_map', JSON.stringify(anilistIdMap)); } catch (e) {}
+      return id;
+    }
+
+    // Date di uscita (con orario) per una lista di episodi
+    async function getAnilistAirDates(anilistId, episodes) {
+      if (!anilistId || episodes.length === 0) return new Map();
+      if (!anilistScheduleCache.has(anilistId)) anilistScheduleCache.set(anilistId, new Map());
+      const cache = anilistScheduleCache.get(anilistId);
+      const missing = [...new Set(episodes)].filter(n => !cache.has(n));
+      for (let i = 0; i < missing.length; i += 50) {
+        const chunk = missing.slice(i, i + 50);
+        const data = await anilistQuery(
+          'query($m:Int,$e:[Int]){Page(perPage:50){airingSchedules(mediaId:$m,episode_in:$e){episode airingAt}}}',
+          { m: anilistId, e: chunk });
+        chunk.forEach(n => cache.set(n, null));
+        (data?.Page?.airingSchedules || []).forEach(s => cache.set(s.episode, new Date(s.airingAt * 1000)));
+      }
+      return new Map(episodes.map(n => [n, cache.get(n) || null]));
     }
 
     // ================== UTILITY ==================
@@ -789,6 +903,7 @@
 
     // Chiusura menu / pannello notifiche cliccando fuori, modali con click sullo sfondo o ESC
     document.addEventListener('click', (e) => {
+      if (e.target.closest('.dropdown-item')) document.getElementById('dropdown-menu').classList.remove('show');
       if (!e.target.closest('.menu-container')) document.getElementById('dropdown-menu').classList.remove('show');
       if (!e.target.closest('.notif-drawer') && !e.target.closest('.notif-btn')) document.getElementById('notif-drawer').style.display = 'none';
     });
@@ -819,13 +934,15 @@
         document.getElementById('auth-menu-items').innerHTML = `
           <div class="dropdown-item" onclick="openCloudModal()">☁️ Sincronizza Dispositivi</div>
           <div class="dropdown-item" onclick="checkFavoritesUpdates(true)">🔄 Controlla nuovi episodi</div>
+          <div class="dropdown-item" id="sys-notif-item" onclick="enableSystemNotifications()">${systemNotifLabel()}</div>
+          ${installMenuItem()}
           <div class="dropdown-item" style="color: #ef4444;" onclick="logout()">🚪 Esci (Logout)</div>`;
       } else {
         savedList = [];
         userNotifications = [];
         document.getElementById('main-menu-btn').innerText = 'Accedi ▼';
         document.getElementById('favorites-title').innerText = '❤️ I Tuoi Preferiti (Accedi per salvare)';
-        document.getElementById('auth-menu-items').innerHTML = `<div class="dropdown-item" onclick="openAuthModal()">🔑 Accedi / Registrati</div>`;
+        document.getElementById('auth-menu-items').innerHTML = `<div class="dropdown-item" onclick="openAuthModal()">🔑 Accedi / Registrati</div>${installMenuItem()}`;
       }
       renderNotifications();
       renderFavoritesRow();
@@ -843,6 +960,7 @@
       closeOverlays();
       document.getElementById('auth-error').style.display = 'none';
       document.getElementById('auth-password').value = '';
+      document.getElementById('auth-app-note').style.display = isStandalone() ? 'block' : 'none';
       document.getElementById('auth-modal').style.display = 'flex';
       setTimeout(() => document.getElementById('auth-username').focus(), 50);
     }
@@ -977,13 +1095,21 @@
       if (currentUser) writeJson(`binge_notifs_${currentUser}`, userNotifications);
     }
 
+    // Registro degli avvisi già inviati: separato dalla lista, così "Svuota" non li fa ricomparire
+    function notifiedKeys() {
+      return new Set(readJson(`binge_notif_keys_${currentUser}`, []));
+    }
     function addNotification(anime, message, key) {
-      if (userNotifications.some(n => n.key === key)) return false;
+      const keys = notifiedKeys();
+      if (keys.has(key) || userNotifications.some(n => n.key === key)) return false;
+      keys.add(key);
+      writeJson(`binge_notif_keys_${currentUser}`, [...keys].slice(-1000));
       userNotifications.unshift({
         key, animeId: anime.id, animeTitle: anime.title, message, unread: true,
         date: new Date().toLocaleString('it-IT', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
       });
       userNotifications = userNotifications.slice(0, 50);
+      showSystemNotification(anime, message, key);
       return true;
     }
 
@@ -1030,10 +1156,12 @@
 
     // Controlla i preferiti: nuovi episodi usciti, episodi in arrivo, cambi di stato
     let checkingUpdates = false;
+    let lastUpdateCheck = 0;
     async function checkFavoritesUpdates(manual) {
       if (!currentUser || checkingUpdates) return;
       if (savedList.length === 0) { if (manual) showToast('Aggiungi qualche anime ai preferiti per ricevere notifiche.'); return; }
       checkingUpdates = true;
+      lastUpdateCheck = Date.now();
       const user = currentUser;
       if (manual) showToast('Controllo nuovi episodi in corso...');
       const trackKey = `binge_tracking_${user}`;
@@ -1050,6 +1178,21 @@
         if (currentUser !== user) return;
         const today = todayStart();
 
+        // Calendario ufficiale AniList (episodio successivo + orario) per le serie in corso / in arrivo
+        const alInfo = new Map();
+        try {
+          const active = fresh.filter(a => a.status === 'current' || a.status === 'upcoming' || tracking[a.id]?.status === 'current');
+          const pairs = [];
+          for (const a of active) { const al = await getAnilistId(a.id); if (al) pairs.push([a.id, al]); }
+          for (let i = 0; i < pairs.length; i += 50) {
+            const chunk = pairs.slice(i, i + 50);
+            const r = await anilistQuery('query($ids:[Int]){Page(perPage:50){media(id_in:$ids){id status episodes nextAiringEpisode{episode airingAt}}}}',
+              { ids: chunk.map(p => p[1]) });
+            const byAl = new Map((r?.Page?.media || []).map(m => [m.id, m]));
+            chunk.forEach(([kid, al]) => { if (byAl.has(al)) alInfo.set(kid, byAl.get(al)); });
+          }
+        } catch (e) { console.warn('AniList non disponibile per le notifiche:', e.message); }
+
         for (const anime of fresh) {
           animeCache.set(anime.id, anime);
           const t = tracking[anime.id] || {};
@@ -1061,8 +1204,32 @@
             if (anime.status === 'finished') added += addNotification(anime, '🏁 La serie si è conclusa.', `${anime.id}:status:finished`);
           }
 
-          // Nuovi episodi usciti
-          if (anime.status === 'current' || anime.status === 'upcoming' || t.status === 'current') {
+          const al = alInfo.get(anime.id);
+          let alLatest = null;
+          if (al) {
+            if (al.nextAiringEpisode) alLatest = al.nextAiringEpisode.episode - 1;
+            else if (al.status === 'FINISHED' && al.episodes) alLatest = al.episodes;
+          }
+
+          // Nuovi episodi usciti (AniList)
+          if (alLatest !== null) {
+            // Se prima il conteggio veniva da Kitsu, ripartiamo senza notificare (numerazioni diverse)
+            const sameSource = t.src === 'anilist' || (t.src === undefined && !t.lastEp);
+            if (alLatest > 0 && !firstCheck && sameSource && t.lastEp && alLatest > t.lastEp) {
+              const newCount = alLatest - t.lastEp;
+              let when = '';
+              try {
+                const d = (await getAnilistAirDates(al.id, [alLatest])).get(alLatest);
+                if (d) when = ` (${d.toLocaleString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })})`;
+              } catch (e) {}
+              const msg = newCount > 1 ? `🆕 ${newCount} nuovi episodi! Ultimo: Ep. ${alLatest}${when}` : `🆕 È uscito l'episodio ${alLatest}!${when}`;
+              added += addNotification(anime, msg, `${anime.id}:ep:${alLatest}`);
+            }
+            if (alLatest > 0) t.lastEp = sameSource ? Math.max(t.lastEp || 0, alLatest) : alLatest;
+            t.src = 'anilist';
+          }
+          // Nuovi episodi usciti (Kitsu, se AniList non ha dati)
+          else if (anime.status === 'current' || anime.status === 'upcoming' || t.status === 'current') {
             try {
               // Kitsu ignora sort=-number: leggiamo il totale e poi l'ultima pagina
               const head = await kitsuFetch(`/anime/${anime.id}/episodes?page[limit]=1`);
@@ -1081,26 +1248,30 @@
                 .filter(a => a.number <= (anime.episodeCount || Infinity) && parseLocalDate(a.airdate) <= today)
                 .sort((a, b) => b.number - a.number);
               const latest = aired[0];
+              const sameSourceK = t.src !== 'anilist';
               if (latest) {
-                if (!firstCheck && t.lastEp && latest.number > t.lastEp) {
+                if (!firstCheck && sameSourceK && t.lastEp && latest.number > t.lastEp) {
                   const newCount = latest.number - t.lastEp;
                   const msg = newCount > 1
                     ? `🆕 ${newCount} nuovi episodi! Ultimo: Ep. ${latest.number} (${formatDate(latest.airdate)})`
                     : `🆕 Nuovo episodio: Ep. ${latest.number}${latest.canonicalTitle ? ' - ' + latest.canonicalTitle : ''} (${formatDate(latest.airdate)})`;
                   added += addNotification(anime, msg, `${anime.id}:ep:${latest.number}`);
                 }
-                t.lastEp = Math.max(t.lastEp || 0, latest.number);
+                t.lastEp = sameSourceK ? Math.max(t.lastEp || 0, latest.number) : latest.number;
+                t.src = 'kitsu';
               }
             } catch (e) { /* episodi non disponibili per questo anime */ }
           }
 
           // Prossimo episodio in uscita entro 48 ore
-          if (anime.nextRelease) {
-            const next = new Date(anime.nextRelease);
+          const nextAt = al?.nextAiringEpisode ? new Date(al.nextAiringEpisode.airingAt * 1000) : (anime.nextRelease ? new Date(anime.nextRelease) : null);
+          if (nextAt) {
+            const next = nextAt;
             const diff = next - Date.now();
             if (!isNaN(next) && diff > 0 && diff < 48 * 3600 * 1000) {
               const when = next.toLocaleString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
-              added += addNotification(anime, `⏰ Prossimo episodio in uscita: ${when}`, `${anime.id}:next:${anime.nextRelease}`);
+              const epNum = al?.nextAiringEpisode?.episode;
+              added += addNotification(anime, `⏰ ${epNum ? `Episodio ${epNum}` : 'Prossimo episodio'} in uscita: ${when}`, `${anime.id}:next:${next.getTime()}`);
             }
           }
 
@@ -1151,6 +1322,19 @@
         btn.onclick = () => { btn.innerText = 'Guarda Scheda'; document.getElementById('hero-title').innerText = 'Caricamento...'; loadHeroCarousel(); };
       }
     }
+    // Scorrimento con il dito sul carousel (telefono)
+    (function enableHeroSwipe() {
+      const banner = document.getElementById('hero-banner');
+      let startX = null, startY = null;
+      banner.addEventListener('touchstart', (e) => { startX = e.touches[0].clientX; startY = e.touches[0].clientY; }, { passive: true });
+      banner.addEventListener('touchend', (e) => {
+        if (startX === null) return;
+        const dx = e.changedTouches[0].clientX - startX, dy = e.changedTouches[0].clientY - startY;
+        startX = null;
+        if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) { if (dx < 0) nextHero(); else prevHero(); }
+      }, { passive: true });
+    })();
+
     function startHeroTimer() {
       clearInterval(heroInterval);
       heroInterval = setInterval(() => {
@@ -1298,7 +1482,9 @@
       }, 'row-ai-recommendations', { exclude, emptyMsg: 'Nessun consiglio disponibile al momento.' });
     }
 
+    let lastHomeLoad = 0;
     function initHomeData() {
+      lastHomeLoad = Date.now();
       loadHeroCarousel();
       loadRow(`/anime?filter[status]=current&filter[userCount]=150..&sort=-startDate&page[limit]=${PAGE_LIMIT}`, 'row-new-releases');
       loadRow(`/anime?sort=popularityRank&page[limit]=${PAGE_LIMIT}`, 'row-top-ita');
@@ -1492,30 +1678,63 @@
       } catch (e) {}
     }
 
-    // Puntate: paginazione da 20 (limite Kitsu), con pulsante "Carica altre"
+    // Puntate: paginazione da 20 (limite Kitsu), con pulsante "Carica altre".
+    // Date: Kitsu -> AniList (data e ora esatte) -> stima settimanale -> data di uscita per i film.
     async function loadKitsuEpisodes(anime, token) {
       const container = document.getElementById('detail-episodes-list');
       const moreBtn = document.getElementById('episodes-more-btn');
       let offset = 0;
       let totalFromApi = null;
-      const today = todayStart();
       let rendered = 0;
-
       let anchor = null;
-      function episodeCard(num, title, airdate) {
-        let d = parseLocalDate(airdate);
-        let estimated = false;
-        if (!d && typeof num === 'number') { d = estimateAirdate(anchor, num); estimated = !!d; }
+      const today = todayStart();
+      const anilistIdPromise = getAnilistId(anime.id);
+
+      function dateLabel(d, source) {
+        const base = formatDate(toIsoDate(d));
+        const time = source === 'anilist' && d > new Date()
+          ? ' alle ' + d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) : '';
+        return base + time + (source === 'stima' ? ' (stima)' : '');
+      }
+
+      function episodeCard(ep) {
         let dateText = '📅 Data non disponibile', cls = '';
-        if (d) {
-          const txt = formatDate(toIsoDate(d)) + (estimated ? ' (stima)' : '');
-          dateText = `📅 ${txt}`;
-          if (d > today) { dateText = `⏳ In uscita ${txt}`; cls = ' upcoming'; }
+        if (ep.date) {
+          const txt = dateLabel(ep.date, ep.source);
+          const upcoming = ep.source === 'anilist' ? ep.date > new Date() : ep.date > today;
+          dateText = upcoming ? `⏳ In uscita ${txt}` : `📅 ${txt}`;
+          if (upcoming) cls = ' upcoming';
         }
         const div = document.createElement('div');
         div.className = 'episode-card';
-        div.innerHTML = `<span class="ep-title">Ep. ${escapeHtml(num)}: ${escapeHtml(title)}</span><span class="ep-date${cls}">${escapeHtml(dateText)}</span>`;
+        div.innerHTML = `<span class="ep-title">Ep. ${escapeHtml(ep.num)}: ${escapeHtml(ep.title)}</span><span class="ep-date${cls}">${escapeHtml(dateText)}</span>`;
         return div;
+      }
+
+      // Completa le date mancanti: AniList, poi stima
+      async function fillDates(list) {
+        const missing = list.filter(ep => !ep.date && typeof ep.num === 'number').map(ep => ep.num);
+        if (missing.length > 0) {
+          try {
+            const alId = await anilistIdPromise;
+            const dates = await getAnilistAirDates(alId, missing);
+            list.forEach(ep => { const d = dates.get(ep.num); if (!ep.date && d) { ep.date = d; ep.source = 'anilist'; } });
+          } catch (e) { console.warn('AniList non disponibile:', e.message); }
+        }
+        // Film / special a episodio unico: data di uscita dell'anime
+        if (list.length === 1 && !list[0].date && anime.startDate && (anime.episodeCount || 1) === 1) {
+          list[0].date = parseLocalDate(anime.startDate); list[0].source = 'kitsu';
+        }
+        const lastKnown = [...list].reverse().find(ep => ep.date && typeof ep.num === 'number');
+        if (lastKnown) anchor = { number: lastKnown.num, date: new Date(lastKnown.date.getFullYear(), lastKnown.date.getMonth(), lastKnown.date.getDate()) };
+        else if (!anchor) anchor = makeAnchor(anime, null);
+        list.forEach(ep => {
+          if (!ep.date && typeof ep.num === 'number') {
+            const d = estimateAirdate(anchor, ep.num);
+            if (d) { ep.date = d; ep.source = 'stima'; }
+          }
+        });
+        return list;
       }
 
       async function loadPage() {
@@ -1524,39 +1743,36 @@
         try {
           const data = await kitsuFetch(`/anime/${anime.id}/episodes?sort=number&page[limit]=${PAGE_LIMIT}&page[offset]=${offset}`);
           if (token !== detailsRequestToken) return;
-          if (offset === 0) container.innerHTML = '';
           totalFromApi = data.meta?.count ?? totalFromApi;
           const eps = data.data || [];
-          // Riferimento per stimare le date mancanti: ultimo episodio con data noto
-          const lastDated = eps.map(e => e.attributes || {}).filter(a => a.number && parseLocalDate(a.airdate)).pop();
-          if (lastDated) anchor = makeAnchor(anime, lastDated);
-          else if (!anchor) anchor = makeAnchor(anime, null);
-          eps.forEach(ep => {
+          let list = eps.map(ep => {
             const a = ep.attributes || {};
-            const num = a.number ?? '-';
-            container.appendChild(episodeCard(num, a.canonicalTitle || a.titles?.en_us || a.titles?.en_jp || `Episodio ${num}`, a.airdate));
-            rendered++;
+            const num = typeof a.number === 'number' ? a.number : (a.number ?? '-');
+            const date = parseLocalDate(a.airdate);
+            return { num, title: a.canonicalTitle || a.titles?.en_us || a.titles?.en_jp || `Episodio ${num}`, date, source: date ? 'kitsu' : null };
           });
           offset += eps.length;
-
           const hasMore = eps.length === PAGE_LIMIT && (totalFromApi == null || offset < totalFromApi);
-          if (!hasMore && rendered === 0) {
+
+          if (list.length === 0 && rendered === 0 && !hasMore) {
             // Kitsu non ha l'elenco delle puntate: generiamo le card in base al numero ufficiale
-            const total = anime.episodeCount;
-            if (total) {
-              anchor = makeAnchor(anime, null);
-              for (let i = 1; i <= total; i++) container.appendChild(episodeCard(i, `Episodio ${i}`, null));
-            } else {
-              container.innerHTML = '<div class="info-msg">Elenco puntate non ancora disponibile.</div>';
-            }
+            const total = Math.min(anime.episodeCount || 0, 300);
+            list = Array.from({ length: total }, (_, i) => ({ num: i + 1, title: `Episodio ${i + 1}`, date: null, source: null }));
           }
+          await fillDates(list);
+          if (token !== detailsRequestToken) return;
+
+          if (rendered === 0) container.innerHTML = '';
+          list.forEach(ep => { container.appendChild(episodeCard(ep)); rendered++; });
+          if (rendered === 0) container.innerHTML = '<div class="info-msg">Elenco puntate non ancora disponibile.</div>';
+
           moreBtn.style.display = hasMore ? 'block' : 'none';
           moreBtn.disabled = false;
           moreBtn.innerText = totalFromApi ? `⬇ Carica altre puntate (${offset}/${totalFromApi})` : '⬇ Carica altre puntate';
         } catch (e) {
           if (token !== detailsRequestToken) return;
           moreBtn.disabled = false;
-          if (offset === 0) {
+          if (rendered === 0) {
             container.innerHTML = '<div class="error-box">⚠️ Impossibile caricare le puntate. <button>Riprova</button></div>';
             container.querySelector('button').onclick = loadPage;
             moreBtn.style.display = 'none';
@@ -1587,6 +1803,118 @@
       loadRecommendations();
       if (index === -1) checkFavoritesUpdates(false);
     }
+
+    // ================== APP SUL TELEFONO (PWA) ==================
+    function isStandalone() {
+      return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+    }
+    function isIOS() {
+      return /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    }
+
+    let deferredInstallPrompt = null;
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+    });
+    window.addEventListener('appinstalled', () => {
+      deferredInstallPrompt = null;
+      showToast('BINGE è stata installata! La trovi tra le app del telefono.');
+      initUserSession();
+    });
+
+    function installMenuItem() {
+      return isStandalone() ? '' : `<div class="dropdown-item" onclick="installApp()">📲 Installa app sul telefono</div>`;
+    }
+
+    async function installApp() {
+      if (deferredInstallPrompt) {
+        deferredInstallPrompt.prompt();
+        try { await deferredInstallPrompt.userChoice; } catch (e) {}
+        deferredInstallPrompt = null;
+        return;
+      }
+      const steps = document.getElementById('install-steps');
+      if (isIOS()) {
+        steps.innerHTML = `<ol class="install-steps">
+          <li>Apri questa pagina con <b>Safari</b>.</li>
+          <li>Tocca il pulsante <b>Condividi</b> (il quadrato con la freccia verso l'alto).</li>
+          <li>Scorri e scegli <b>Aggiungi alla schermata Home</b>.</li>
+          <li>Tocca <b>Aggiungi</b>: l'icona BINGE comparirà sul telefono.</li>
+        </ol>
+        <p style="font-size:0.75rem;color:#94a3b8;">Le notifiche di sistema su iPhone funzionano solo dall'app installata (iOS 16.4 o successivo).</p>`;
+      } else {
+        steps.innerHTML = `<ol class="install-steps">
+          <li>Apri questa pagina con <b>Chrome</b>.</li>
+          <li>Tocca il menu <b>⋮</b> in alto a destra.</li>
+          <li>Scegli <b>Installa app</b> (o <b>Aggiungi a schermata Home</b>).</li>
+          <li>Conferma: l'icona BINGE comparirà sul telefono.</li>
+        </ol>`;
+      }
+      document.getElementById('install-modal').style.display = 'flex';
+    }
+
+    // ---- Notifiche di sistema (compaiono come quelle delle altre app) ----
+    function systemNotifSupported() { return 'Notification' in window && 'serviceWorker' in navigator; }
+    function systemNotifLabel() {
+      if (!systemNotifSupported()) return '🔕 Notifiche sul telefono: ' + (isIOS() && !isStandalone() ? 'installa prima l\'app' : 'non supportate');
+      if (Notification.permission === 'granted') return '🔔 Notifiche sul telefono: attive (prova)';
+      if (Notification.permission === 'denied') return '🔕 Notifiche bloccate (sbloccale dalle impostazioni)';
+      return '🔔 Attiva notifiche sul telefono';
+    }
+    async function enableSystemNotifications() {
+      if (!systemNotifSupported()) {
+        if (isIOS() && !isStandalone()) return installApp();
+        return showToast('Questo browser non supporta le notifiche di sistema.', true);
+      }
+      if (Notification.permission === 'denied') {
+        return showToast('Le notifiche sono bloccate: abilitale dalle impostazioni del telefono/browser per BINGE.', true);
+      }
+      let perm = Notification.permission;
+      if (perm !== 'granted') perm = await Notification.requestPermission();
+      const item = document.getElementById('sys-notif-item');
+      if (item) item.innerText = systemNotifLabel();
+      if (perm === 'granted') {
+        await showSystemNotification({ id: null, title: 'BINGE' }, 'Notifiche attive! Ti avviseremo quando escono nuovi episodi dei tuoi preferiti.', 'binge-test', true);
+      } else {
+        showToast('Permesso notifiche non concesso.', true);
+      }
+    }
+    async function showSystemNotification(anime, message, key, force = false) {
+      try {
+        if (!systemNotifSupported() || Notification.permission !== 'granted') return;
+        // Se l'app è aperta e visibile basta l'avviso interno, salvo il test
+        if (!force && document.visibilityState === 'visible') return;
+        const reg = await navigator.serviceWorker.ready;
+        await reg.showNotification(anime.title, {
+          body: message,
+          icon: 'icons/icon-192.png',
+          badge: 'icons/icon-192.png',
+          tag: key,
+          data: { url: anime.id ? `./#anime/${anime.id}` : './' }
+        });
+      } catch (e) { console.warn('Notifica di sistema non mostrata:', e); }
+    }
+
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+      navigator.serviceWorker.register('sw.js').catch(e => console.warn('Service worker non registrato:', e));
+      navigator.serviceWorker.addEventListener('message', (e) => {
+        if (e.data?.type === 'open') {
+          const m = /#anime\/(\d+)/.exec(e.data.url || '');
+          if (m) openDetails(m[1]);
+        }
+      });
+    }
+
+    // Quando si torna sull'app (che sul telefono resta aperta in background per giorni) aggiorna i dati
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      if (currentUser && Date.now() - lastUpdateCheck > 15 * 60 * 1000) checkFavoritesUpdates(false);
+      if (Date.now() - lastHomeLoad > 60 * 60 * 1000) {
+        initHomeData();
+        loadRecommendations();
+      }
+    });
 
     // ================== AVVIO ==================
     populateYearSelect();
