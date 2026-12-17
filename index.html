@@ -441,6 +441,20 @@
       font-size: 0.85rem;
       animation: fadeIn 0.3s ease;
     }
+    .toast.error { border-left-color: var(--badge-red); }
+    .ep-date.upcoming { color: var(--accent-blue); }
+    .info-msg { color: #94a3b8; font-size: 0.85rem; padding: 10px; }
+    .error-box { color: #fca5a5; font-size: 0.85rem; padding: 10px; }
+    .error-box button { margin-left: 8px; background: #334155; color: #fff; border: none; border-radius: 4px; padding: 4px 10px; cursor: pointer; }
+    .skeleton-card { flex: 0 0 auto; width: 140px; height: 245px; border-radius: 6px; background: linear-gradient(90deg, #1e293b 25%, #273449 50%, #1e293b 75%); background-size: 200% 100%; animation: shimmer 1.2s infinite; }
+    @media (min-width: 768px) { .skeleton-card { width: 170px; height: 285px; } }
+    @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+    @media (max-width: 600px) {
+      .hero-banner { height: 260px; }
+      .hero-title { font-size: 1.3rem; }
+      .details-title { font-size: 1.5rem; }
+      .episode-card { flex-direction: column; align-items: flex-start; gap: 6px; }
+    }
     @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
   </style>
 </head>
@@ -482,9 +496,6 @@
       
       <select id="year-select" class="year-select" onchange="filterByYear()">
         <option value="">📅 Filtra per Annata</option>
-        <option value="2020..2026">Anni 2020+</option>
-        <option value="2010..2019">Anni 2010-2019</option>
-        <option value="2000..2009">Anni 2000-2009</option>
       </select>
     </div>
 
@@ -500,7 +511,7 @@
         <h1 class="hero-title" id="hero-title">Caricamento...</h1>
         <p class="hero-desc" id="hero-desc">Descrizione in arrivo...</p>
         <div class="hero-actions">
-          <button class="hero-btn" id="hero-play-btn" onclick="">Guarda Scheda</button>
+          <button class="hero-btn" id="hero-play-btn">Guarda Scheda</button>
         </div>
       </div>
     </div>
@@ -526,7 +537,7 @@
 
       <!-- 3ª RIGA: CONSIGLIATI PER TE -->
       <div class="row-container">
-        <div class="row-title">🤖 Consigliati per Te</div>
+        <div class="row-title"><span id="reco-title">🤖 Consigliati per Te</span></div>
         <div class="row-posters" id="row-ai-recommendations"></div>
       </div>
 
@@ -545,7 +556,7 @@
     <div class="details-grid">
       <!-- Colonna Sinistra: Locandina e Azioni -->
       <div class="details-poster-area">
-        <img id="detail-poster" src="" alt="Locandina">
+        <img id="detail-poster" alt="Locandina">
         <button class="action-btn" id="save-btn" onclick="toggleSaveAnime()">➕ Aggiungi ai Preferiti</button>
       </div>
 
@@ -568,6 +579,7 @@
           <div class="episodes-container" id="detail-episodes-list">
             <!-- Popolato da JS -->
           </div>
+          <button class="action-btn btn-secondary" id="episodes-more-btn" style="display:none;">⬇ Carica altre puntate</button>
         </div>
       </div>
     </div>
@@ -579,8 +591,8 @@
       <span class="close-btn" onclick="closeAuthModal()">&times;</span>
       <h2 style="margin-bottom: 15px; color: var(--accent-blue);" id="auth-modal-title">Accedi a BINGE</h2>
       <div id="auth-error" class="error-msg">Credenziali errate.</div>
-      <input type="text" id="auth-username" placeholder="Username" class="search-input auth-input">
-      <input type="password" id="auth-password" placeholder="Password" class="search-input auth-input">
+      <input type="text" id="auth-username" placeholder="Username" class="search-input auth-input" autocomplete="username" onkeydown="if(event.key==='Enter')handleLogin()">
+      <input type="password" id="auth-password" placeholder="Password" class="search-input auth-input" autocomplete="current-password" onkeydown="if(event.key==='Enter')handleLogin()">
       <button class="action-btn" onclick="handleLogin()">🔑 Accedi</button>
       <button class="action-btn btn-secondary" onclick="handleRegister()">📝 Crea un nuovo account</button>
     </div>
@@ -607,204 +619,386 @@
   <div class="toast-container" id="toast-container"></div>
 
   <script>
-    // --- DATABASE LOCALE E UTENTI ---
+    // ================== CONFIGURAZIONE API ==================
+    // Kitsu si è spostato da kitsu.io a kitsu.app: proviamo prima il nuovo dominio, poi il vecchio.
+    const API_BASES = ['https://kitsu.app/api/edge', 'https://kitsu.io/api/edge'];
+    let apiBaseIndex = 0;
+    const PAGE_LIMIT = 20; // limite massimo consentito da Kitsu per pagina
+    const PLACEHOLDER_POSTER = 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="420" viewBox="0 0 300 420">' +
+      '<rect width="300" height="420" fill="#1e293b"/>' +
+      '<text x="150" y="210" font-family="Arial" font-size="20" fill="#38bdf8" text-anchor="middle">Locandina assente</text></svg>');
+
+    // Richiesta all'API con timeout, controllo errori HTTP e fallback di dominio
+    async function kitsuFetch(path) {
+      let lastError = null;
+      for (let attempt = 0; attempt < API_BASES.length; attempt++) {
+        const idx = (apiBaseIndex + attempt) % API_BASES.length;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 12000);
+        try {
+          const res = await fetch(API_BASES[idx] + path, { signal: controller.signal });
+          if (!res.ok) {
+            // Errori 4xx: la richiesta è sbagliata, inutile cambiare dominio
+            if (res.status >= 400 && res.status < 500) throw Object.assign(new Error(`HTTP ${res.status}`), { fatal: true });
+            throw new Error(`HTTP ${res.status}`);
+          }
+          const json = await res.json();
+          apiBaseIndex = idx;
+          return json;
+        } catch (err) {
+          lastError = err;
+          if (err.fatal) break;
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+      throw lastError || new Error('Errore di rete');
+    }
+
+    // ================== UTILITY ==================
+    function escapeHtml(str) {
+      return String(str ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function readJson(key, fallback) {
+      try { const v = JSON.parse(localStorage.getItem(key)); return v ?? fallback; } catch (e) { return fallback; }
+    }
+    function writeJson(key, value) {
+      try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { showToast('Impossibile salvare i dati in locale.', true); }
+    }
+
+    // Le date Kitsu sono "YYYY-MM-DD": le interpretiamo in ora locale (new Date("YYYY-MM-DD") usa UTC e può slittare di un giorno)
+    function parseLocalDate(str) {
+      if (!str) return null;
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(str);
+      if (!m) { const d = new Date(str); return isNaN(d) ? null : d; }
+      return new Date(+m[1], +m[2] - 1, +m[3]);
+    }
+    function formatDate(str) {
+      const d = parseLocalDate(str);
+      return d ? d.toLocaleDateString('it-IT', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }) : null;
+    }
+    function todayStart() { const d = new Date(); d.setHours(0, 0, 0, 0); return d; }
+
+    function getPosterImage(attributes) {
+      return attributes?.posterImage?.large || attributes?.posterImage?.medium ||
+             attributes?.posterImage?.original || attributes?.posterImage?.small || PLACEHOLDER_POSTER;
+    }
+
+    function mapAnime(item) {
+      const a = item.attributes || {};
+      return {
+        id: String(item.id),
+        title: a.canonicalTitle || a.titles?.en || a.titles?.en_jp || 'Senza titolo',
+        coverImage: getPosterImage(a),
+        bannerImage: a.coverImage?.large || a.coverImage?.original || getPosterImage(a),
+        synopsis: a.synopsis || 'Nessuna descrizione disponibile.',
+        episodeCount: a.episodeCount || null,
+        episodes: a.episodeCount ? `${a.episodeCount} Ep.` : (a.status === 'current' ? 'In corso' : 'N.D.'),
+        status: a.status || '',
+        startDate: a.startDate || null,
+        nextRelease: a.nextRelease || null,
+        subtype: a.subtype || ''
+      };
+    }
+
+    // Copia "leggera" per i preferiti salvati in locale
+    function slimAnime(anime) {
+      const { id, title, coverImage, synopsis, episodeCount, episodes, status, startDate } = anime;
+      return { id, title, coverImage, synopsis, episodeCount, episodes, status, startDate };
+    }
+
+    // ================== STATO ==================
     let currentUser = localStorage.getItem('binge_current_user') || null;
-    let usersDb = JSON.parse(localStorage.getItem('binge_users_db') || '{}');
-    let savedList = []; 
+    let usersDb = readJson('binge_users_db', {});
+    let savedList = [];
     let userNotifications = [];
-    let currentAnimeData = [];
+    const animeCache = new Map();
     let selectedAnimeId = null;
+    let detailsRequestToken = 0;
+    const containerTokens = {};
     let searchTimeout = null;
     let heroAnimeList = [];
     let currentHeroIndex = 0;
     let heroInterval = null;
+    let notifInterval = null;
 
-    // --- SISTEMA TOAST MESSAGE ---
-    function showToast(msg) {
+    if (currentUser && !usersDb[currentUser]) { currentUser = null; localStorage.removeItem('binge_current_user'); }
+
+    // ================== TOAST ==================
+    function showToast(msg, isError = false) {
       const container = document.getElementById('toast-container');
       const toast = document.createElement('div');
-      toast.className = 'toast';
+      toast.className = 'toast' + (isError ? ' error' : '');
       toast.innerText = msg;
       container.appendChild(toast);
+      while (container.children.length > 3) container.firstChild.remove();
       setTimeout(() => toast.remove(), 3500);
     }
 
-    // --- NAVIGAZIONE VISTE ---
+    // ================== NAVIGAZIONE (con supporto tasto Indietro) ==================
     function goHome() {
+      if (location.hash) history.pushState(null, '', location.pathname + location.search);
+      renderHomeView();
+    }
+    function renderHomeView() {
       document.getElementById('view-details').style.display = 'none';
       document.getElementById('view-home').style.display = 'block';
-      document.getElementById('notif-drawer').style.display = 'none';
-      window.scrollTo(0,0);
+      closeOverlays();
+      document.title = 'BINGE';
+      window.scrollTo(0, 0);
     }
-    
     function showDetailsPage() {
       document.getElementById('view-home').style.display = 'none';
       document.getElementById('view-details').style.display = 'block';
+      closeOverlays();
+      window.scrollTo(0, 0);
+    }
+    function closeOverlays() {
       document.getElementById('notif-drawer').style.display = 'none';
-      window.scrollTo(0,0);
+      document.getElementById('dropdown-menu').classList.remove('show');
+    }
+    function handleRoute() {
+      const m = /^#anime\/(\d+)$/.exec(location.hash);
+      if (m) loadDetails(m[1]); else renderHomeView();
+    }
+    window.addEventListener('popstate', handleRoute);
+
+    function toggleMenu() {
+      document.getElementById('notif-drawer').style.display = 'none';
+      document.getElementById('dropdown-menu').classList.toggle('show');
     }
 
-    function toggleMenu() { document.getElementById('dropdown-menu').classList.toggle('show'); }
+    // Chiusura menu / pannello notifiche cliccando fuori, modali con click sullo sfondo o ESC
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.menu-container')) document.getElementById('dropdown-menu').classList.remove('show');
+      if (!e.target.closest('.notif-drawer') && !e.target.closest('.notif-btn')) document.getElementById('notif-drawer').style.display = 'none';
+    });
+    document.querySelectorAll('.modal').forEach(m => m.addEventListener('click', (e) => { if (e.target === m) m.style.display = 'none'; }));
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { closeAuthModal(); closeCloudModal(); closeOverlays(); }
+    });
 
-    // --- AUTENTICAZIONE E USER SESSION ---
+    // ================== AUTENTICAZIONE ==================
+    async function hashPassword(user, pass) {
+      const text = `binge:${user}:${pass}`;
+      if (window.crypto?.subtle) {
+        const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+        return 'sha256:' + Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+      }
+      // Fallback (contesti non sicuri): hash semplice, comunque meglio del testo in chiaro
+      let h = 2166136261;
+      for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); }
+      return 'fnv:' + (h >>> 0).toString(16);
+    }
+
     function initUserSession() {
       if (currentUser) {
-        savedList = JSON.parse(localStorage.getItem(`binge_saved_${currentUser}`) || '[]');
-        userNotifications = JSON.parse(localStorage.getItem(`binge_notifs_${currentUser}`) || '[]');
-        
+        savedList = readJson(`binge_saved_${currentUser}`, []).filter(a => a && a.id);
+        userNotifications = readJson(`binge_notifs_${currentUser}`, []);
         document.getElementById('main-menu-btn').innerText = `👤 ${currentUser} ▼`;
         document.getElementById('favorites-title').innerText = `❤️ Preferiti di ${currentUser}`;
         document.getElementById('auth-menu-items').innerHTML = `
           <div class="dropdown-item" onclick="openCloudModal()">☁️ Sincronizza Dispositivi</div>
-          <div class="dropdown-item" style="color: #ef4444;" onclick="logout()">🚪 Esci (Logout)</div>
-        `;
+          <div class="dropdown-item" onclick="checkFavoritesUpdates(true)">🔄 Controlla nuovi episodi</div>
+          <div class="dropdown-item" style="color: #ef4444;" onclick="logout()">🚪 Esci (Logout)</div>`;
       } else {
         savedList = [];
         userNotifications = [];
-        document.getElementById('main-menu-btn').innerText = `Accedi ▼`;
-        document.getElementById('favorites-title').innerText = `❤️ I Tuoi Preferiti (Accedi per salvare)`;
+        document.getElementById('main-menu-btn').innerText = 'Accedi ▼';
+        document.getElementById('favorites-title').innerText = '❤️ I Tuoi Preferiti (Accedi per salvare)';
         document.getElementById('auth-menu-items').innerHTML = `<div class="dropdown-item" onclick="openAuthModal()">🔑 Accedi / Registrati</div>`;
       }
       renderNotifications();
-      initHomeData();
+      renderFavoritesRow();
+      loadRecommendations();
+      refreshSaveButton();
+
+      clearInterval(notifInterval);
+      if (currentUser) {
+        checkFavoritesUpdates(false);
+        notifInterval = setInterval(() => checkFavoritesUpdates(false), 30 * 60 * 1000);
+      }
     }
 
     function openAuthModal() {
-      document.getElementById('dropdown-menu').classList.remove('show');
+      closeOverlays();
       document.getElementById('auth-error').style.display = 'none';
+      document.getElementById('auth-password').value = '';
       document.getElementById('auth-modal').style.display = 'flex';
+      setTimeout(() => document.getElementById('auth-username').focus(), 50);
     }
     function closeAuthModal() { document.getElementById('auth-modal').style.display = 'none'; }
 
-    function handleRegister() {
-      const user = document.getElementById('auth-username').value.trim();
-      const pass = document.getElementById('auth-password').value.trim();
-      if (!user || !pass) return showAuthError("Inserisci Username e Password.");
-      if (usersDb[user]) return showAuthError("Username già registrato.");
-      
-      usersDb[user] = { password: pass };
-      localStorage.setItem('binge_users_db', JSON.stringify(usersDb));
+    function readCredentials() {
+      return {
+        user: document.getElementById('auth-username').value.trim(),
+        pass: document.getElementById('auth-password').value
+      };
+    }
+
+    async function handleRegister() {
+      const { user, pass } = readCredentials();
+      if (!user || !pass) return showAuthError('Inserisci Username e Password.');
+      if (user.length < 3) return showAuthError("L'username deve avere almeno 3 caratteri.");
+      if (!/^[\w.\-]+$/.test(user)) return showAuthError('Username: usa solo lettere, numeri, punto, trattino o underscore.');
+      if (pass.length < 4) return showAuthError('La password deve avere almeno 4 caratteri.');
+      if (usersDb[user]) return showAuthError('Username già registrato.');
+
+      usersDb[user] = { hash: await hashPassword(user, pass) };
+      writeJson('binge_users_db', usersDb);
       performLogin(user);
       showToast(`Account registrato con successo! Benvenuto ${user}`);
     }
 
-    function handleLogin() {
-      const user = document.getElementById('auth-username').value.trim();
-      const pass = document.getElementById('auth-password').value.trim();
-      if (usersDb[user] && usersDb[user].password === pass) {
-        performLogin(user);
-        showToast(`Bentornato, ${user}!`);
-      } else {
-        showAuthError("Username o Password errati.");
+    async function handleLogin() {
+      const { user, pass } = readCredentials();
+      if (!user || !pass) return showAuthError('Inserisci Username e Password.');
+      const record = usersDb[user];
+      let ok = false;
+      if (record) {
+        if (record.hash) {
+          ok = record.hash === await hashPassword(user, pass);
+        } else if (record.password !== undefined) {
+          // Account creati con la vecchia versione (password in chiaro): verifica e migra
+          ok = record.password === pass || record.password === pass.trim();
+          if (ok) { usersDb[user] = { hash: await hashPassword(user, pass) }; writeJson('binge_users_db', usersDb); }
+        }
       }
+      if (ok) { performLogin(user); showToast(`Bentornato, ${user}!`); }
+      else showAuthError('Username o Password errati.');
     }
 
     function performLogin(user) {
-      currentUser = user; 
+      currentUser = user;
       localStorage.setItem('binge_current_user', currentUser);
-      closeAuthModal(); 
+      document.getElementById('auth-password').value = '';
+      closeAuthModal();
       initUserSession();
     }
 
     function logout() {
-      currentUser = null; 
-      localStorage.removeItem('binge_current_user'); 
-      goHome(); 
+      currentUser = null;
+      localStorage.removeItem('binge_current_user');
+      closeOverlays();
       initUserSession();
-      showToast("Disconnessione effettuata.");
+      showToast('Disconnessione effettuata.');
     }
 
     function showAuthError(msg) {
       const errEl = document.getElementById('auth-error');
-      errEl.innerText = msg; 
+      errEl.innerText = msg;
       errEl.style.display = 'block';
     }
 
-    // --- SISTEMA CLOUD SYNC (BASE64 TOKEN) ---
+    // ================== SINCRONIZZAZIONE (CODICE BASE64) ==================
     function openCloudModal() {
-      document.getElementById('dropdown-menu').classList.remove('show');
+      closeOverlays();
       document.getElementById('cloud-modal').style.display = 'flex';
       document.getElementById('cloud-code-box').style.display = 'none';
       document.getElementById('cloud-import-input').value = '';
     }
-    
     function closeCloudModal() { document.getElementById('cloud-modal').style.display = 'none'; }
 
-    function generateCloudCode() {
-      if (savedList.length === 0) {
-        showToast("Non hai nessun anime nei preferiti da sincronizzare.");
-        return;
-      }
-      const syncData = { user: currentUser, data: savedList };
-      const code = btoa(encodeURIComponent(JSON.stringify(syncData)));
+    async function generateCloudCode() {
+      if (!currentUser) return openAuthModal();
+      if (savedList.length === 0) return showToast('Non hai nessun anime nei preferiti da sincronizzare.');
+      const syncData = { v: 2, user: currentUser, data: savedList.map(slimAnime) };
+      const code = btoa(unescape(encodeURIComponent(JSON.stringify(syncData))));
       const box = document.getElementById('cloud-code-box');
       box.value = code;
       box.style.display = 'block';
       box.select();
-      document.execCommand('copy');
-      showToast("Codice generato e copiato negli appunti! Incollalo sull'altro dispositivo.");
+      let copied = false;
+      try { await navigator.clipboard.writeText(code); copied = true; }
+      catch (e) { try { copied = document.execCommand('copy'); } catch (e2) {} }
+      showToast(copied ? "Codice generato e copiato negli appunti! Incollalo sull'altro dispositivo."
+                       : 'Codice generato: copialo manualmente dal riquadro.');
+    }
+
+    function decodeSyncCode(input) {
+      const clean = input.replace(/\s+/g, '');
+      const raw = atob(clean);
+      // Formato nuovo (v2) e formato della versione precedente (btoa(encodeURIComponent(json)))
+      try { return JSON.parse(decodeURIComponent(escape(raw))); } catch (e) {}
+      return JSON.parse(decodeURIComponent(raw));
     }
 
     function importCloudCode() {
+      if (!currentUser) return openAuthModal();
       const input = document.getElementById('cloud-import-input').value.trim();
-      if (!input) return showToast("Inserisci un codice valido.");
-      
+      if (!input) return showToast('Inserisci un codice valido.', true);
       try {
-        const decoded = JSON.parse(decodeURIComponent(atob(input)));
-        if (decoded.data && Array.isArray(decoded.data)) {
-          // Unisce i vecchi preferiti a quelli nuovi
-          const existingIds = new Set(savedList.map(a => a.id));
-          const filteredNew = decoded.data.filter(a => a.id && !existingIds.has(a.id));
-          savedList = [...savedList, ...filteredNew];
-          localStorage.setItem(`binge_saved_${currentUser}`, JSON.stringify(savedList));
-          
-          showToast(`Sincronizzazione completata! Aggiunti ${filteredNew.length} anime.`);
-          closeCloudModal();
-          renderFavoritesRow();
-        }
+        const decoded = decodeSyncCode(input);
+        if (!decoded || !Array.isArray(decoded.data)) throw new Error('formato');
+        const existingIds = new Set(savedList.map(a => a.id));
+        const filteredNew = decoded.data
+          .filter(a => a && a.id && a.title && !existingIds.has(String(a.id)))
+          .map(a => slimAnime({ ...a, id: String(a.id), coverImage: a.coverImage || PLACEHOLDER_POSTER }));
+        savedList = [...savedList, ...filteredNew];
+        writeJson(`binge_saved_${currentUser}`, savedList);
+        showToast(`Sincronizzazione completata! Aggiunti ${filteredNew.length} anime.`);
+        closeCloudModal();
+        renderFavoritesRow();
+        loadRecommendations();
+        refreshSaveButton();
+        checkFavoritesUpdates(false);
       } catch (err) {
-        showToast("Codice non valido o corrotto.");
+        showToast('Codice non valido o corrotto.', true);
       }
     }
 
-    // --- NOTIFICHE ---
+    // ================== NOTIFICHE ==================
     function toggleNotifications() {
+      document.getElementById('dropdown-menu').classList.remove('show');
       const drawer = document.getElementById('notif-drawer');
       drawer.style.display = drawer.style.display === 'block' ? 'none' : 'block';
+    }
+
+    function saveNotifications() {
+      if (currentUser) writeJson(`binge_notifs_${currentUser}`, userNotifications);
+    }
+
+    function addNotification(anime, message, key) {
+      if (userNotifications.some(n => n.key === key)) return false;
+      userNotifications.unshift({
+        key, animeId: anime.id, animeTitle: anime.title, message, unread: true,
+        date: new Date().toLocaleString('it-IT', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+      });
+      userNotifications = userNotifications.slice(0, 50);
+      return true;
     }
 
     function renderNotifications() {
       const countBadge = document.getElementById('notif-count');
       const container = document.getElementById('notif-list-container');
-      
       const unreadCount = userNotifications.filter(n => n.unread).length;
-      if (unreadCount > 0) {
-        countBadge.innerText = unreadCount;
-        countBadge.style.display = 'block';
-      } else {
-        countBadge.style.display = 'none';
-      }
+      countBadge.innerText = unreadCount > 99 ? '99+' : unreadCount;
+      countBadge.style.display = unreadCount > 0 ? 'block' : 'none';
 
-      if (userNotifications.length === 0) {
-        container.innerHTML = '<div style="color:#94a3b8; font-size:0.85rem; text-align:center; padding:15px;">Nessuna notifica presente.</div>';
+      if (!currentUser) {
+        container.innerHTML = '<div class="info-msg" style="text-align:center;">Accedi e aggiungi anime ai preferiti per ricevere notifiche sui nuovi episodi.</div>';
         return;
       }
-
+      if (userNotifications.length === 0) {
+        container.innerHTML = '<div class="info-msg" style="text-align:center;">Nessuna notifica presente.</div>';
+        return;
+      }
       container.innerHTML = '';
       userNotifications.forEach(n => {
         const item = document.createElement('div');
         item.className = `notif-item ${n.unread ? 'unread' : ''}`;
         item.onclick = () => {
           n.unread = false;
-          localStorage.setItem(`binge_notifs_${currentUser}`, JSON.stringify(userNotifications));
+          saveNotifications();
           renderNotifications();
           if (n.animeId) openDetails(n.animeId);
         };
         item.innerHTML = `
-          <div class="notif-item-title">${n.animeTitle}</div>
-          <div class="notif-item-desc">${n.message}</div>
-          <div class="notif-item-date">${n.date}</div>
-        `;
+          <div class="notif-item-title">${escapeHtml(n.animeTitle)}</div>
+          <div class="notif-item-desc">${escapeHtml(n.message)}</div>
+          <div class="notif-item-date">${escapeHtml(n.date)}</div>`;
         container.appendChild(item);
       });
     }
@@ -812,359 +1006,533 @@
     function clearAllNotifications() {
       if (!currentUser) return;
       userNotifications = [];
-      localStorage.setItem(`binge_notifs_${currentUser}`, JSON.stringify(userNotifications));
+      saveNotifications();
       renderNotifications();
-      showToast("Notifiche svuotate.");
+      showToast('Notifiche svuotate.');
     }
 
-    // --- CAROUSEL "RETTANGOLO GROSSO" ---
+    // Controlla i preferiti: nuovi episodi usciti, episodi in arrivo, cambi di stato
+    let checkingUpdates = false;
+    async function checkFavoritesUpdates(manual) {
+      if (!currentUser || checkingUpdates) return;
+      if (savedList.length === 0) { if (manual) showToast('Aggiungi qualche anime ai preferiti per ricevere notifiche.'); return; }
+      checkingUpdates = true;
+      const user = currentUser;
+      if (manual) showToast('Controllo nuovi episodi in corso...');
+      const trackKey = `binge_tracking_${user}`;
+      const tracking = readJson(trackKey, {});
+      let added = 0;
+      try {
+        const ids = savedList.map(a => a.id);
+        const fresh = [];
+        for (let i = 0; i < ids.length; i += PAGE_LIMIT) {
+          const chunk = ids.slice(i, i + PAGE_LIMIT);
+          const data = await kitsuFetch(`/anime?filter[id]=${chunk.join(',')}&page[limit]=${PAGE_LIMIT}`);
+          (data.data || []).forEach(item => fresh.push(mapAnime(item)));
+        }
+        if (currentUser !== user) return;
+        const today = todayStart();
+
+        for (const anime of fresh) {
+          animeCache.set(anime.id, anime);
+          const t = tracking[anime.id] || {};
+          const firstCheck = !tracking[anime.id];
+
+          // Cambio di stato (es. da "in arrivo" a "in corso", o serie conclusa)
+          if (!firstCheck && t.status && anime.status && t.status !== anime.status) {
+            if (anime.status === 'current') added += addNotification(anime, '📡 È iniziata la messa in onda!', `${anime.id}:status:current`);
+            if (anime.status === 'finished') added += addNotification(anime, '🏁 La serie si è conclusa.', `${anime.id}:status:finished`);
+          }
+
+          // Nuovi episodi usciti
+          if (anime.status === 'current' || anime.status === 'upcoming' || t.status === 'current') {
+            try {
+              const eps = await kitsuFetch(`/anime/${anime.id}/episodes?sort=-number&page[limit]=10`);
+              const aired = (eps.data || [])
+                .map(e => e.attributes)
+                .filter(a => a.number && parseLocalDate(a.airdate) && parseLocalDate(a.airdate) <= today)
+                .sort((a, b) => b.number - a.number);
+              const latest = aired[0];
+              if (latest) {
+                if (!firstCheck && t.lastEp && latest.number > t.lastEp) {
+                  const newCount = latest.number - t.lastEp;
+                  const msg = newCount > 1
+                    ? `🆕 ${newCount} nuovi episodi! Ultimo: Ep. ${latest.number} (${formatDate(latest.airdate)})`
+                    : `🆕 Nuovo episodio: Ep. ${latest.number}${latest.canonicalTitle ? ' - ' + latest.canonicalTitle : ''} (${formatDate(latest.airdate)})`;
+                  added += addNotification(anime, msg, `${anime.id}:ep:${latest.number}`);
+                }
+                t.lastEp = Math.max(t.lastEp || 0, latest.number);
+              }
+            } catch (e) { /* episodi non disponibili per questo anime */ }
+          }
+
+          // Prossimo episodio in uscita entro 48 ore
+          if (anime.nextRelease) {
+            const next = new Date(anime.nextRelease);
+            const diff = next - Date.now();
+            if (!isNaN(next) && diff > 0 && diff < 48 * 3600 * 1000) {
+              const when = next.toLocaleString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+              added += addNotification(anime, `⏰ Prossimo episodio in uscita: ${when}`, `${anime.id}:next:${anime.nextRelease}`);
+            }
+          }
+
+          t.status = anime.status;
+          tracking[anime.id] = t;
+
+          // Aggiorna i dati salvati (stato, numero episodi)
+          const idx = savedList.findIndex(a => a.id === anime.id);
+          if (idx > -1) savedList[idx] = slimAnime(anime);
+        }
+        if (currentUser !== user) return;
+        writeJson(trackKey, tracking);
+        writeJson(`binge_saved_${user}`, savedList);
+        saveNotifications();
+        renderNotifications();
+        renderFavoritesRow();
+        if (manual) showToast(added > 0 ? `${added} nuove notifiche!` : 'Nessuna novità sui tuoi preferiti.');
+        else if (added > 0) showToast(`🔔 ${added} nuove notifiche sui tuoi preferiti!`);
+      } catch (err) {
+        console.error('Controllo aggiornamenti fallito:', err);
+        if (manual) showToast('Impossibile controllare gli aggiornamenti. Riprova più tardi.', true);
+      } finally {
+        checkingUpdates = false;
+      }
+    }
+
+    // ================== CAROUSEL ==================
     async function loadHeroCarousel() {
       try {
-        const res = await fetch('https://kitsu.io/api/edge/anime?page[limit]=5&sort=-user_count');
-        const data = await res.json();
-        if (data.data && data.data.length > 0) {
-          heroAnimeList = data.data;
-          updateHeroDisplay(0);
-          if (heroInterval) clearInterval(heroInterval);
-          heroInterval = setInterval(() => nextHero(), 6000);
+        const data = await kitsuFetch('/anime?filter[status]=current&sort=-userCount&page[limit]=6');
+        let list = (data.data || []).map(mapAnime);
+        if (list.length === 0) {
+          const alt = await kitsuFetch('/anime?sort=popularityRank&page[limit]=6');
+          list = (alt.data || []).map(mapAnime);
         }
-      } catch (e) {}
+        if (list.length === 0) throw new Error('vuoto');
+        heroAnimeList = list;
+        list.forEach(a => animeCache.set(a.id, a));
+        updateHeroDisplay(0);
+        startHeroTimer();
+      } catch (e) {
+        console.error('Carousel:', e);
+        document.getElementById('hero-title').innerText = 'Impossibile caricare i contenuti';
+        document.getElementById('hero-desc').innerText = 'Controlla la connessione e riprova.';
+        const btn = document.getElementById('hero-play-btn');
+        btn.innerText = '🔄 Riprova';
+        btn.onclick = () => { btn.innerText = 'Guarda Scheda'; document.getElementById('hero-title').innerText = 'Caricamento...'; loadHeroCarousel(); };
+      }
     }
-
+    function startHeroTimer() {
+      clearInterval(heroInterval);
+      heroInterval = setInterval(() => {
+        if (document.getElementById('hero-banner').style.display !== 'none' &&
+            document.getElementById('view-home').style.display !== 'none' && !document.hidden) nextHero(true);
+      }, 6000);
+    }
     function updateHeroDisplay(index) {
       if (heroAnimeList.length === 0) return;
       currentHeroIndex = index;
       const item = heroAnimeList[currentHeroIndex];
-      const bgUrl = item.attributes.coverImage?.large || item.attributes.posterImage?.large || '';
-      
-      document.getElementById('hero-bg').style.backgroundImage = `url('${bgUrl}')`;
-      document.getElementById('hero-title').innerText = item.attributes.canonicalTitle;
-      document.getElementById('hero-desc').innerText = item.attributes.synopsis || "Nessuna descrizione.";
-      
+      document.getElementById('hero-bg').style.backgroundImage = `url("${encodeURI(item.bannerImage)}")`;
+      document.getElementById('hero-tag').innerText = `#${index + 1} IN TENDENZA`;
+      document.getElementById('hero-title').innerText = item.title;
+      document.getElementById('hero-desc').innerText = item.synopsis;
       const playBtn = document.getElementById('hero-play-btn');
-      playBtn.onclick = () => openDetails(item.id.toString());
+      playBtn.innerText = 'Guarda Scheda';
+      playBtn.onclick = () => openDetails(item.id);
     }
-
-    function nextHero() {
-      let next = (currentHeroIndex + 1) % heroAnimeList.length;
-      updateHeroDisplay(next);
+    function nextHero(auto) {
+      if (heroAnimeList.length === 0) return;
+      updateHeroDisplay((currentHeroIndex + 1) % heroAnimeList.length);
+      if (!auto) startHeroTimer();
     }
     function prevHero() {
-      let prev = (currentHeroIndex - 1 + heroAnimeList.length) % heroAnimeList.length;
-      updateHeroDisplay(prev);
+      if (heroAnimeList.length === 0) return;
+      updateHeroDisplay((currentHeroIndex - 1 + heroAnimeList.length) % heroAnimeList.length);
+      startHeroTimer();
     }
 
-    // --- CARICAMENTO ANIME E HOME ROWS ---
+    // ================== RIGHE HOME ==================
     function getAnimeBadge(status) {
       const st = (status || '').toLowerCase();
-      if (st.includes('current') || st.includes('airing')) return { class: 'badge-blue', label: 'IN CORSO' };
-      if (st.includes('upcoming') || st.includes('unreleased')) return { class: 'badge-purple', label: 'IN ARRIVO' };
+      if (st === 'current') return { class: 'badge-blue', label: 'IN CORSO' };
+      if (st === 'upcoming' || st === 'unreleased' || st === 'tba') return { class: 'badge-purple', label: 'IN ARRIVO' };
       return { class: 'badge-green', label: 'COMPLETO' };
     }
-
-    // Funzione ottimizzata per ottenere una vera LOCANDINA verticale, senza glitch!
-    function getPosterImage(attributes) {
-       return attributes.posterImage?.large || 
-              attributes.posterImage?.original || 
-              attributes.posterImage?.medium || 
-              'https://via.placeholder.com/300x420/1e293b/38bdf8?text=Locandina+Assente';
+    function statusLabel(status) {
+      return ({ current: '🔵 IN CORSO', finished: '🟢 CONCLUSO', upcoming: '🟣 IN ARRIVO', unreleased: '🟣 NON ANCORA USCITO', tba: '🟣 DA ANNUNCIARE' })[status] || '⚪ N.D.';
     }
 
-    async function fetchKitsuCategory(queryUrl, elementId) {
-      try {
-        const res = await fetch(queryUrl);
-        const data = await res.json();
-        const items = data.data || [];
-        const container = document.getElementById(elementId);
-        if (!container) return;
-        container.innerHTML = '';
+    function createCard(anime) {
+      const badge = getAnimeBadge(anime.status);
+      const card = document.createElement('div');
+      card.className = 'netflix-card';
+      card.title = anime.title;
+      card.onclick = () => openDetails(anime.id);
+      card.innerHTML = `
+        <img src="${escapeHtml(anime.coverImage || PLACEHOLDER_POSTER)}" alt="${escapeHtml(anime.title)}" loading="lazy">
+        <div class="status-badge ${badge.class}">${badge.label}</div>
+        <div class="card-title">${escapeHtml(anime.title)}</div>`;
+      const img = card.querySelector('img');
+      img.onerror = () => { img.onerror = null; img.src = PLACEHOLDER_POSTER; };
+      return card;
+    }
 
+    function showSkeleton(container, n = 6) {
+      container.innerHTML = '';
+      for (let i = 0; i < n; i++) { const s = document.createElement('div'); s.className = 'skeleton-card'; container.appendChild(s); }
+    }
+
+    // Carica una lista di anime in una riga. "path" può essere una stringa o una funzione async che restituisce gli anime.
+    async function loadRow(source, elementId, options = {}) {
+      const container = document.getElementById(elementId);
+      if (!container) return;
+      const token = (containerTokens[elementId] || 0) + 1;
+      containerTokens[elementId] = token;
+      showSkeleton(container);
+      try {
+        let items;
+        if (typeof source === 'function') items = await source();
+        else items = ((await kitsuFetch(source)).data || []).map(mapAnime);
+        if (containerTokens[elementId] !== token) return; // risposta superata da una richiesta più recente
+        if (options.exclude) items = items.filter(a => !options.exclude.has(a.id));
+        container.innerHTML = '';
         if (items.length === 0) {
-          container.innerHTML = '<div style="color:#94a3b8; font-size:0.85rem; padding:10px;">Nessun anime trovato.</div>';
+          container.innerHTML = `<div class="info-msg">${escapeHtml(options.emptyMsg || 'Nessun anime trovato.')}</div>`;
           return;
         }
-
-        items.forEach((item) => {
-          const epCount = item.attributes.episodeCount ? `${item.attributes.episodeCount}` : 'In corso';
-          const anime = {
-            id: item.id.toString(),
-            title: item.attributes.canonicalTitle,
-            coverImage: getPosterImage(item.attributes),
-            synopsis: item.attributes.synopsis || "Nessuna descrizione disponibile.",
-            episodeCount: item.attributes.episodeCount || null,
-            episodes: epCount + " Ep.",
-            status: item.attributes.status
-          };
-
-          if(!currentAnimeData.find(a => a.id === anime.id)) currentAnimeData.push(anime);
-          
-          const badge = getAnimeBadge(anime.status);
-          const card = document.createElement('div');
-          card.className = 'netflix-card';
-          card.onclick = () => openDetails(anime.id);
-          card.innerHTML = `
-            <img src="${anime.coverImage}" alt="${anime.title}" loading="lazy">
-            <div class="status-badge ${badge.class}">${badge.label}</div>
-            <div class="card-title">${anime.title}</div>
-          `;
-          container.appendChild(card);
-        });
-      } catch (err) { console.error("Errore:", err); }
+        items.forEach(anime => { animeCache.set(anime.id, anime); container.appendChild(createCard(anime)); });
+      } catch (err) {
+        if (containerTokens[elementId] !== token) return;
+        console.error(`Errore caricamento ${elementId}:`, err);
+        container.innerHTML = '<div class="error-box">⚠️ Errore nel caricamento. <button>Riprova</button></div>';
+        container.querySelector('button').onclick = () => loadRow(source, elementId, options);
+      }
     }
 
     function renderFavoritesRow() {
       const container = document.getElementById('row-favorites');
       container.innerHTML = '';
       if (!currentUser) {
-        container.innerHTML = '<div style="color:#94a3b8; font-size:0.85rem; padding:10px; cursor:pointer;" onclick="openAuthModal()">⚠️ Accedi per salvare i preferiti.</div>';
+        container.innerHTML = '<div class="info-msg" style="cursor:pointer;" onclick="openAuthModal()">⚠️ Accedi per salvare i preferiti.</div>';
         return;
       }
       if (savedList.length === 0) {
-        container.innerHTML = '<div style="color:#94a3b8; font-size:0.85rem; padding:10px;">Nessun anime nei preferiti.</div>';
+        container.innerHTML = '<div class="info-msg">Nessun anime nei preferiti. Apri una scheda e premi "Aggiungi ai Preferiti".</div>';
         return;
       }
-      savedList.forEach(anime => {
-        if(!currentAnimeData.find(a => a.id === anime.id)) currentAnimeData.push(anime);
-        const badge = getAnimeBadge(anime.status);
-        const card = document.createElement('div');
-        card.className = 'netflix-card';
-        card.onclick = () => openDetails(anime.id);
-        card.innerHTML = `
-          <img src="${anime.coverImage}" alt="${anime.title}">
-          <div class="status-badge ${badge.class}">${badge.label}</div>
-          <div class="card-title">${anime.title}</div>
-        `;
-        container.appendChild(card);
-      });
+      [...savedList].reverse().forEach(anime => container.appendChild(createCard(anime)));
+    }
+
+    // Consigliati: generi dei preferiti più recenti, escludendo quelli già salvati
+    function loadRecommendations() {
+      const title = document.getElementById('reco-title');
+      const exclude = new Set(savedList.map(a => a.id));
+      if (savedList.length === 0) {
+        title.innerText = '🤖 Consigliati per Te (i più votati)';
+        loadRow(`/anime?sort=-averageRating&filter[subtype]=TV&page[limit]=${PAGE_LIMIT}`, 'row-ai-recommendations');
+        return;
+      }
+      const recent = savedList.slice(-3);
+      title.innerText = `🤖 Consigliati per Te (perché ti piace ${recent[recent.length - 1].title})`;
+      loadRow(async () => {
+        const counts = {};
+        for (const fav of recent) {
+          try {
+            const cats = await kitsuFetch(`/anime/${fav.id}/categories?page[limit]=${PAGE_LIMIT}`);
+            (cats.data || []).forEach(c => { const slug = c.attributes?.slug; if (slug) counts[slug] = (counts[slug] || 0) + 1; });
+          } catch (e) {}
+        }
+        const top = Object.entries(counts).sort((a, b) => b[1] - a[1]).map(e => e[0]);
+        let results = [];
+        // Prima con 2 generi in comune, poi con 1 solo se i risultati sono pochi
+        for (const cats of [top.slice(0, 2), top.slice(0, 1)]) {
+          if (cats.length === 0) continue;
+          const data = await kitsuFetch(`/anime?filter[categories]=${encodeURIComponent(cats.join(','))}&sort=-userCount&page[limit]=${PAGE_LIMIT}`);
+          (data.data || []).map(mapAnime).forEach(a => { if (!exclude.has(a.id) && !results.find(r => r.id === a.id)) results.push(a); });
+          if (results.length >= 10) break;
+        }
+        if (results.length === 0) {
+          const data = await kitsuFetch(`/anime?sort=-averageRating&page[limit]=${PAGE_LIMIT}`);
+          results = (data.data || []).map(mapAnime);
+        }
+        return results;
+      }, 'row-ai-recommendations', { exclude, emptyMsg: 'Nessun consiglio disponibile al momento.' });
     }
 
     function initHomeData() {
-      currentAnimeData = [];
       loadHeroCarousel();
-      
-      // 1ª RIGA: Nuove Uscite
-      fetchKitsuCategory('https://kitsu.io/api/edge/anime?filter[status]=current&sort=-startDate&page[limit]=15', 'row-new-releases');
-      
-      // 2ª RIGA: Preferiti
-      renderFavoritesRow();
-      
-      // 3ª RIGA: Consigliati per Te
-      if (savedList.length > 0) {
-        const keyword = encodeURIComponent(savedList[savedList.length - 1].title.split(' ')[0]);
-        fetchKitsuCategory(`https://kitsu.io/api/edge/anime?filter[text]=${keyword}&page[limit]=10`, 'row-ai-recommendations');
-      } else {
-        fetchKitsuCategory('https://kitsu.io/api/edge/anime?page[limit]=10&sort=-average_rating', 'row-ai-recommendations');
-      }
-
-      // 4ª RIGA: Popolari
-      fetchKitsuCategory('https://kitsu.io/api/edge/anime?page[limit]=15&sort=popularityRank', 'row-top-ita');
+      loadRow(`/anime?filter[status]=current&sort=-startDate&page[limit]=${PAGE_LIMIT}`, 'row-new-releases');
+      loadRow(`/anime?sort=popularityRank&page[limit]=${PAGE_LIMIT}`, 'row-top-ita');
     }
 
-    // --- RICERCA E FILTRI ---
+    // ================== RICERCA E FILTRI ==================
+    function setSearchMode(active, title) {
+      document.getElementById('searchResultsSection').style.display = active ? 'block' : 'none';
+      document.getElementById('mainRows').style.display = active ? 'none' : 'block';
+      document.getElementById('hero-banner').style.display = active ? 'none' : 'block';
+      if (title) document.getElementById('search-title').innerText = title;
+      if (!active) containerTokens['search-grid'] = (containerTokens['search-grid'] || 0) + 1;
+    }
+
     function handleSearch() {
       clearTimeout(searchTimeout);
       searchTimeout = setTimeout(() => {
         const query = document.getElementById('search-input').value.trim();
         document.getElementById('year-select').value = '';
-        const searchSection = document.getElementById('searchResultsSection');
-        const mainRows = document.getElementById('mainRows');
-        const hero = document.getElementById('hero-banner');
-
-        if (!query) { 
-          searchSection.style.display = 'none'; 
-          mainRows.style.display = 'block'; 
-          hero.style.display = 'block'; 
-          return; 
-        }
-        
-        searchSection.style.display = 'block'; 
-        mainRows.style.display = 'none';
-        hero.style.display = 'none';
-        document.getElementById('search-title').innerText = `Risultati Ricerca: "${query}"`;
-        fetchKitsuCategory(`https://kitsu.io/api/edge/anime?filter[text]=${encodeURIComponent(query)}&page[limit]=20`, 'search-grid');
+        if (!query) return setSearchMode(false);
+        if (query.length < 2) return;
+        setSearchMode(true, `Risultati Ricerca: "${query}"`);
+        loadRow(`/anime?filter[text]=${encodeURIComponent(query)}&page[limit]=${PAGE_LIMIT}`, 'search-grid', { emptyMsg: `Nessun risultato per "${query}".` });
       }, 400);
+    }
+
+    function populateYearSelect() {
+      const select = document.getElementById('year-select');
+      const current = new Date().getFullYear();
+      const groups = [
+        [`${current + 1}`, `🔜 Prossime uscite (${current + 1})`],
+        [`${current}`, `Anno ${current}`],
+        [`${current - 1}`, `Anno ${current - 1}`],
+        [`2020..${current}`, `Anni 2020-${current}`],
+        ['2010..2019', 'Anni 2010-2019'],
+        ['2000..2009', 'Anni 2000-2009'],
+        ['1990..1999', 'Anni 1990-1999'],
+        ['1960..1989', 'Classici (fino al 1989)']
+      ];
+      groups.forEach(([value, label]) => { const o = document.createElement('option'); o.value = value; o.textContent = label; select.appendChild(o); });
     }
 
     function filterByYear() {
       const year = document.getElementById('year-select').value;
-      const searchSection = document.getElementById('searchResultsSection');
-      const mainRows = document.getElementById('mainRows');
-      const hero = document.getElementById('hero-banner');
-
-      if (!year) { 
-        searchSection.style.display = 'none'; 
-        mainRows.style.display = 'block'; 
-        hero.style.display = 'block'; 
-        return; 
-      }
-
-      searchSection.style.display = 'block'; 
-      mainRows.style.display = 'none';
-      hero.style.display = 'none';
-      document.getElementById('search-title').innerText = `Anime Annata (${year})`;
-      fetchKitsuCategory(`https://kitsu.io/api/edge/anime?filter[seasonYear]=${year}&page[limit]=20&sort=-user_count`, 'search-grid');
+      document.getElementById('search-input').value = '';
+      clearTimeout(searchTimeout);
+      if (!year) return setSearchMode(false);
+      const label = document.getElementById('year-select').selectedOptions[0].textContent;
+      setSearchMode(true, `Anime: ${label}`);
+      loadRow(`/anime?filter[seasonYear]=${encodeURIComponent(year)}&sort=-userCount&page[limit]=${PAGE_LIMIT}`, 'search-grid', { emptyMsg: 'Nessun anime trovato per questo periodo.' });
     }
 
-    // --- DETTAGLIO FULL PAGE & FRANCHISING ---
-    async function openDetails(id) {
-      let anime = currentAnimeData.find(a => a.id === id);
-      if (!anime) {
-        try {
-          const res = await fetch(`https://kitsu.io/api/edge/anime/${id}`);
-          const data = await res.json();
-          if (data.data) {
-            anime = {
-              id: data.data.id.toString(),
-              title: data.data.attributes.canonicalTitle,
-              coverImage: getPosterImage(data.data.attributes),
-              synopsis: data.data.attributes.synopsis || "Nessuna descrizione.",
-              episodeCount: data.data.attributes.episodeCount || null,
-              episodes: data.data.attributes.episodeCount ? `${data.data.attributes.episodeCount} Ep.` : 'In corso',
-              status: data.data.attributes.status
-            };
-            currentAnimeData.push(anime);
-          }
-        } catch(e) {}
+    // ================== DETTAGLIO ==================
+    function openDetails(id) {
+      id = String(id);
+      const target = `#anime/${id}`;
+      if (location.hash !== target) history.pushState(null, '', target);
+      loadDetails(id);
+    }
+
+    async function loadDetails(id) {
+      const token = ++detailsRequestToken;
+      selectedAnimeId = id;
+      let anime = animeCache.get(id) || savedList.find(a => a.id === id);
+
+      // Mostra subito quello che abbiamo, poi aggiorna con i dati freschi
+      if (anime) renderDetailsHeader(anime);
+      else {
+        renderDetailsHeader({ id, title: 'Caricamento...', coverImage: PLACEHOLDER_POSTER, synopsis: '', episodes: '--', status: '' });
+      }
+      showDetailsPage();
+      document.getElementById('detail-genres').innerHTML = '';
+      document.getElementById('seasons-tabs').style.display = 'none';
+      document.getElementById('detail-episodes-list').innerHTML = '<div class="info-msg">Caricamento puntate...</div>';
+      document.getElementById('episodes-more-btn').style.display = 'none';
+
+      try {
+        const data = await kitsuFetch(`/anime/${id}`);
+        if (token !== detailsRequestToken) return;
+        if (data.data) { anime = mapAnime(data.data); animeCache.set(id, anime); renderDetailsHeader(anime); }
+      } catch (e) {
+        if (token !== detailsRequestToken) return;
+        if (!anime) {
+          document.getElementById('detail-title').innerText = 'Anime non trovato';
+          document.getElementById('detail-description').innerText = 'Impossibile caricare la scheda. Controlla la connessione e riprova.';
+          document.getElementById('detail-episodes-list').innerHTML = '';
+          document.getElementById('save-btn').style.display = 'none';
+          return;
+        }
       }
       if (!anime) return;
+      loadKitsuGenres(id, token);
+      loadKitsuEpisodes(anime, token);
+      loadFranchiseSeasons(anime, token);
+    }
 
-      selectedAnimeId = id;
+    function renderDetailsHeader(anime) {
+      document.title = `${anime.title} - BINGE`;
       document.getElementById('detail-title').innerText = anime.title;
-      document.getElementById('detail-poster').src = anime.coverImage;
-      document.getElementById('detail-episodes').innerText = `📺 ${anime.episodes || 'N.D.'}`;
-      document.getElementById('detail-status').innerText = `🟢 ${(anime.status || 'N.D.').toUpperCase()}`;
+      const poster = document.getElementById('detail-poster');
+      poster.onerror = () => { poster.onerror = null; poster.src = PLACEHOLDER_POSTER; };
+      poster.src = anime.coverImage || PLACEHOLDER_POSTER;
+      const year = anime.startDate ? ` · 📅 ${anime.startDate.slice(0, 4)}` : '';
+      document.getElementById('detail-episodes').innerText = `📺 ${anime.episodes || 'N.D.'}${year}`;
+      document.getElementById('detail-status').innerText = statusLabel(anime.status);
       document.getElementById('detail-description').innerText = anime.synopsis;
+      document.getElementById('save-btn').style.display = '';
+      refreshSaveButton();
+    }
 
+    function refreshSaveButton() {
       const saveBtn = document.getElementById('save-btn');
       if (!currentUser) {
-        saveBtn.innerText = "🔒 Accedi per Salvare";
-        saveBtn.onclick = () => openAuthModal();
+        saveBtn.innerText = '🔒 Accedi per Salvare';
+        saveBtn.onclick = openAuthModal;
       } else {
-        const isSaved = savedList.some(item => item.id === id);
-        saveBtn.innerText = isSaved ? "❌ Rimuovi dai Preferiti" : "➕ Aggiungi ai Preferiti";
+        const isSaved = savedList.some(item => item.id === selectedAnimeId);
+        saveBtn.innerText = isSaved ? '❌ Rimuovi dai Preferiti' : '➕ Aggiungi ai Preferiti';
         saveBtn.onclick = toggleSaveAnime;
       }
-
-      showDetailsPage();
-      loadKitsuGenres(id);
-      loadKitsuEpisodes(anime);
-      loadFranchiseSeasons(anime.title);
     }
 
-    async function loadFranchiseSeasons(title) {
+    // Stagioni: usa le relazioni ufficiali Kitsu (prequel/sequel/ecc.), altrimenti ricerca per titolo
+    async function loadFranchiseSeasons(anime, token) {
       const tabsContainer = document.getElementById('seasons-tabs');
-      tabsContainer.style.display = 'none';
       tabsContainer.innerHTML = '';
-
-      const cleanTitle = title.split(':')[0].split(' ')[0];
-      if (cleanTitle.length < 3) return;
-
+      tabsContainer.style.display = 'none';
+      let entries = [];
       try {
-        const res = await fetch(`https://kitsu.io/api/edge/anime?filter[text]=${encodeURIComponent(cleanTitle)}&page[limit]=6`);
-        const data = await res.json();
-        if (data.data && data.data.length > 1) {
-          tabsContainer.style.display = 'flex';
-          data.data.forEach((item) => {
-            const tab = document.createElement('div');
-            tab.className = `season-tab ${item.id.toString() === selectedAnimeId ? 'active' : ''}`;
-            tab.innerText = item.attributes.canonicalTitle;
-            tab.onclick = () => openDetails(item.id.toString());
-            tabsContainer.appendChild(tab);
-          });
+        const rel = await kitsuFetch(`/anime/${anime.id}/media-relationships?include=destination&page[limit]=${PAGE_LIMIT}`);
+        const wanted = ['prequel', 'sequel', 'parent_story', 'side_story', 'full_story', 'alternative_version', 'spinoff'];
+        const destById = new Map((rel.included || []).filter(i => i.type === 'anime').map(i => [String(i.id), i]));
+        (rel.data || []).forEach(r => {
+          const d = r.relationships?.destination?.data;
+          if (!d || d.type !== 'anime' || !wanted.includes(r.attributes?.role)) return;
+          const item = destById.get(String(d.id));
+          if (item) entries.push(mapAnime(item));
+        });
+      } catch (e) {}
+
+      if (entries.length === 0) {
+        const cleanTitle = anime.title.split(/[:\-–(]/)[0].trim();
+        if (cleanTitle.length >= 3) {
+          try {
+            const data = await kitsuFetch(`/anime?filter[text]=${encodeURIComponent(cleanTitle)}&page[limit]=10`);
+            const prefix = cleanTitle.toLowerCase().slice(0, Math.min(8, cleanTitle.length));
+            entries = (data.data || []).map(mapAnime).filter(a => a.id !== anime.id && a.title.toLowerCase().startsWith(prefix));
+          } catch (e) {}
         }
-      } catch(e) {}
+      }
+      if (token !== detailsRequestToken || entries.length === 0) return;
+
+      const all = [anime, ...entries.filter((a, i, arr) => a.id !== anime.id && arr.findIndex(b => b.id === a.id) === i)];
+      all.sort((a, b) => (a.startDate || '9999').localeCompare(b.startDate || '9999'));
+      tabsContainer.style.display = 'flex';
+      all.forEach(item => {
+        animeCache.set(item.id, item);
+        const tab = document.createElement('div');
+        tab.className = `season-tab ${item.id === anime.id ? 'active' : ''}`;
+        tab.innerText = item.title + (item.startDate ? ` (${item.startDate.slice(0, 4)})` : '');
+        tab.onclick = () => { if (item.id !== selectedAnimeId) openDetails(item.id); };
+        tabsContainer.appendChild(tab);
+      });
     }
 
-    async function loadKitsuGenres(id) {
+    async function loadKitsuGenres(id, token) {
       try {
-        const res = await fetch(`https://kitsu.io/api/edge/anime/${id}/categories`);
-        const data = await res.json();
+        const data = await kitsuFetch(`/anime/${id}/categories?page[limit]=${PAGE_LIMIT}`);
+        if (token !== detailsRequestToken) return;
         const container = document.getElementById('detail-genres');
         container.innerHTML = '';
-        if (data.data) {
-          data.data.slice(0, 5).forEach(c => {
-            const t = document.createElement('span'); t.className = 'genre-tag'; t.innerText = c.attributes.title; container.appendChild(t);
-          });
-        }
+        (data.data || []).slice(0, 8).forEach(c => {
+          const t = document.createElement('span');
+          t.className = 'genre-tag';
+          t.innerText = c.attributes.title;
+          container.appendChild(t);
+        });
       } catch (e) {}
     }
 
-    // GESTIONE PUNTATE E RISOLUZIONE BUG (Recupero completo e fallback generativo)
-    async function loadKitsuEpisodes(anime) {
+    // Puntate: paginazione da 20 (limite Kitsu), con pulsante "Carica altre"
+    async function loadKitsuEpisodes(anime, token) {
       const container = document.getElementById('detail-episodes-list');
-      container.innerHTML = '<div style="color:#94a3b8;">Caricamento puntate...</div>';
-      
-      const dateOptions = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
+      const moreBtn = document.getElementById('episodes-more-btn');
+      let offset = 0;
+      let totalFromApi = null;
+      const today = todayStart();
+      let rendered = 0;
 
-      try {
-        const res = await fetch(`https://kitsu.io/api/edge/anime/${anime.id}/episodes?page[limit]=50`);
-        const data = await res.json();
-        container.innerHTML = '';
-        
-        let fetchedEp = data.data || [];
-        let totalEpNeeded = anime.episodeCount || (fetchedEp.length > 0 ? fetchedEp.length : 12);
+      function episodeCard(num, title, airdate) {
+        const d = parseLocalDate(airdate);
+        let dateText = '📅 Data non disponibile', cls = '';
+        if (d) {
+          dateText = `📅 ${formatDate(airdate)}`;
+          if (d > today) { dateText = `⏳ In uscita ${formatDate(airdate)}`; cls = ' upcoming'; }
+        }
+        const div = document.createElement('div');
+        div.className = 'episode-card';
+        div.innerHTML = `<span class="ep-title">Ep. ${escapeHtml(num)}: ${escapeHtml(title)}</span><span class="ep-date${cls}">${escapeHtml(dateText)}</span>`;
+        return div;
+      }
 
-        // Se Kitsu indicizza meno episodi del numero totale ufficiale, generiamo le card mancanti
-        if (fetchedEp.length < totalEpNeeded) {
-          for (let i = 1; i <= totalEpNeeded; i++) {
-            let found = fetchedEp.find(e => parseInt(e.attributes.number) === i);
-            if (found) {
-              const num = found.attributes.number;
-              const title = found.attributes.canonicalTitle || `Episodio ${num}`;
-              let airDate = "Data non disponibile";
-              if (found.attributes.airdate) {
-                const dateObj = new Date(found.attributes.airdate);
-                airDate = dateObj.toLocaleDateString('it-IT', dateOptions);
-              }
-              container.innerHTML += `<div class="episode-card"><span class="ep-title">Ep. ${num}: ${title}</span><span class="ep-date" style="text-transform: capitalize;">📅 ${airDate}</span></div>`;
+      async function loadPage() {
+        moreBtn.disabled = true;
+        moreBtn.innerText = 'Caricamento...';
+        try {
+          const data = await kitsuFetch(`/anime/${anime.id}/episodes?sort=number&page[limit]=${PAGE_LIMIT}&page[offset]=${offset}`);
+          if (token !== detailsRequestToken) return;
+          if (offset === 0) container.innerHTML = '';
+          totalFromApi = data.meta?.count ?? totalFromApi;
+          const eps = data.data || [];
+          eps.forEach(ep => {
+            const a = ep.attributes || {};
+            const num = a.number ?? '-';
+            container.appendChild(episodeCard(num, a.canonicalTitle || a.titles?.en_us || a.titles?.en_jp || `Episodio ${num}`, a.airdate));
+            rendered++;
+          });
+          offset += eps.length;
+
+          const hasMore = eps.length === PAGE_LIMIT && (totalFromApi == null || offset < totalFromApi);
+          if (!hasMore && rendered === 0) {
+            // Kitsu non ha l'elenco delle puntate: generiamo le card in base al numero ufficiale
+            const total = anime.episodeCount;
+            if (total) {
+              for (let i = 1; i <= total; i++) container.appendChild(episodeCard(i, `Episodio ${i}`, null));
             } else {
-              container.innerHTML += `<div class="episode-card"><span class="ep-title">Ep. ${i}: Episodio ${i}</span><span class="ep-date">📅 Data non disponibile</span></div>`;
+              container.innerHTML = '<div class="info-msg">Elenco puntate non ancora disponibile.</div>';
             }
           }
-        } else {
-          // Stampa diretta normale
-          fetchedEp.forEach(ep => {
-            const num = ep.attributes.number || '-';
-            const title = ep.attributes.canonicalTitle || `Episodio ${num}`;
-            let airDate = "Data non disponibile";
-            if (ep.attributes.airdate) {
-              const dateObj = new Date(ep.attributes.airdate);
-              airDate = dateObj.toLocaleDateString('it-IT', dateOptions);
-            }
-            container.innerHTML += `<div class="episode-card"><span class="ep-title">Ep. ${num}: ${title}</span><span class="ep-date" style="text-transform: capitalize;">📅 ${airDate}</span></div>`;
-          });
-        }
-      } catch (e) { 
-        container.innerHTML = '';
-        // Fallback Totale
-        let total = anime.episodeCount || 12;
-        for (let i = 1; i <= total; i++) {
-          container.innerHTML += `<div class="episode-card"><span class="ep-title">Episodio ${i}</span><span class="ep-date">📅 Data non disponibile</span></div>`;
+          moreBtn.style.display = hasMore ? 'block' : 'none';
+          moreBtn.disabled = false;
+          moreBtn.innerText = totalFromApi ? `⬇ Carica altre puntate (${offset}/${totalFromApi})` : '⬇ Carica altre puntate';
+        } catch (e) {
+          if (token !== detailsRequestToken) return;
+          moreBtn.disabled = false;
+          if (offset === 0) {
+            container.innerHTML = '<div class="error-box">⚠️ Impossibile caricare le puntate. <button>Riprova</button></div>';
+            container.querySelector('button').onclick = loadPage;
+            moreBtn.style.display = 'none';
+          } else {
+            moreBtn.innerText = '⚠️ Errore, riprova';
+          }
         }
       }
+      moreBtn.onclick = loadPage;
+      await loadPage();
     }
 
     function toggleSaveAnime() {
-      if (!currentUser) return;
-      const anime = currentAnimeData.find(a => a.id === selectedAnimeId);
+      if (!currentUser) return openAuthModal();
+      const anime = animeCache.get(selectedAnimeId) || savedList.find(a => a.id === selectedAnimeId);
       if (!anime) return;
-
       const index = savedList.findIndex(item => item.id === selectedAnimeId);
       if (index > -1) {
         savedList.splice(index, 1);
-        document.getElementById('save-btn').innerText = "➕ Aggiungi ai Preferiti";
-        showToast("Rimosso dai preferiti.");
+        showToast('Rimosso dai preferiti.');
       } else {
-        savedList.push(anime);
-        document.getElementById('save-btn').innerText = "❌ Rimuovi dai Preferiti";
-        showToast("Aggiunto ai preferiti!");
+        savedList.push(slimAnime(anime));
+        showToast('Aggiunto ai preferiti! Riceverai notifiche sui nuovi episodi.');
       }
-      localStorage.setItem(`binge_saved_${currentUser}`, JSON.stringify(savedList));
+      writeJson(`binge_saved_${currentUser}`, savedList);
+      refreshSaveButton();
       renderFavoritesRow();
+      loadRecommendations();
+      if (index === -1) checkFavoritesUpdates(false);
     }
 
-    // AVVIO APPLICAZIONE
+    // ================== AVVIO ==================
+    populateYearSelect();
+    initHomeData();
     initUserSession();
+    handleRoute();
   </script>
 </body>
 </html>
