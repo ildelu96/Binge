@@ -859,6 +859,7 @@
 
     // Chiusura menu / pannello notifiche cliccando fuori, modali con click sullo sfondo o ESC
     document.addEventListener('click', (e) => {
+      if (e.target.closest('.dropdown-item')) document.getElementById('dropdown-menu').classList.remove('show');
       if (!e.target.closest('.menu-container')) document.getElementById('dropdown-menu').classList.remove('show');
       if (!e.target.closest('.notif-drawer') && !e.target.closest('.notif-btn')) document.getElementById('notif-drawer').style.display = 'none';
     });
@@ -1047,8 +1048,15 @@
       if (currentUser) writeJson(`binge_notifs_${currentUser}`, userNotifications);
     }
 
+    // Registro degli avvisi già inviati: separato dalla lista, così "Svuota" non li fa ricomparire
+    function notifiedKeys() {
+      return new Set(readJson(`binge_notif_keys_${currentUser}`, []));
+    }
     function addNotification(anime, message, key) {
-      if (userNotifications.some(n => n.key === key)) return false;
+      const keys = notifiedKeys();
+      if (keys.has(key) || userNotifications.some(n => n.key === key)) return false;
+      keys.add(key);
+      writeJson(`binge_notif_keys_${currentUser}`, [...keys].slice(-1000));
       userNotifications.unshift({
         key, animeId: anime.id, animeTitle: anime.title, message, unread: true,
         date: new Date().toLocaleString('it-IT', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
@@ -1155,12 +1163,20 @@
 
           // Nuovi episodi usciti (AniList)
           if (alLatest !== null) {
-            if (alLatest > 0 && !firstCheck && t.lastEp && alLatest > t.lastEp) {
+            // Se prima il conteggio veniva da Kitsu, ripartiamo senza notificare (numerazioni diverse)
+            const sameSource = t.src === 'anilist' || (t.src === undefined && !t.lastEp);
+            if (alLatest > 0 && !firstCheck && sameSource && t.lastEp && alLatest > t.lastEp) {
               const newCount = alLatest - t.lastEp;
-              const msg = newCount > 1 ? `🆕 ${newCount} nuovi episodi! Ultimo: Ep. ${alLatest}` : `🆕 È uscito l'episodio ${alLatest}!`;
+              let when = '';
+              try {
+                const d = (await getAnilistAirDates(al.id, [alLatest])).get(alLatest);
+                if (d) when = ` (${d.toLocaleString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })})`;
+              } catch (e) {}
+              const msg = newCount > 1 ? `🆕 ${newCount} nuovi episodi! Ultimo: Ep. ${alLatest}${when}` : `🆕 È uscito l'episodio ${alLatest}!${when}`;
               added += addNotification(anime, msg, `${anime.id}:ep:${alLatest}`);
             }
-            if (alLatest > 0) t.lastEp = Math.max(t.lastEp || 0, alLatest);
+            if (alLatest > 0) t.lastEp = sameSource ? Math.max(t.lastEp || 0, alLatest) : alLatest;
+            t.src = 'anilist';
           }
           // Nuovi episodi usciti (Kitsu, se AniList non ha dati)
           else if (anime.status === 'current' || anime.status === 'upcoming' || t.status === 'current') {
@@ -1182,15 +1198,17 @@
                 .filter(a => a.number <= (anime.episodeCount || Infinity) && parseLocalDate(a.airdate) <= today)
                 .sort((a, b) => b.number - a.number);
               const latest = aired[0];
+              const sameSourceK = t.src !== 'anilist';
               if (latest) {
-                if (!firstCheck && t.lastEp && latest.number > t.lastEp) {
+                if (!firstCheck && sameSourceK && t.lastEp && latest.number > t.lastEp) {
                   const newCount = latest.number - t.lastEp;
                   const msg = newCount > 1
                     ? `🆕 ${newCount} nuovi episodi! Ultimo: Ep. ${latest.number} (${formatDate(latest.airdate)})`
                     : `🆕 Nuovo episodio: Ep. ${latest.number}${latest.canonicalTitle ? ' - ' + latest.canonicalTitle : ''} (${formatDate(latest.airdate)})`;
                   added += addNotification(anime, msg, `${anime.id}:ep:${latest.number}`);
                 }
-                t.lastEp = Math.max(t.lastEp || 0, latest.number);
+                t.lastEp = sameSourceK ? Math.max(t.lastEp || 0, latest.number) : latest.number;
+                t.src = 'kitsu';
               }
             } catch (e) { /* episodi non disponibili per questo anime */ }
           }
