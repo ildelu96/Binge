@@ -630,6 +630,7 @@
       <!-- Colonna Destra: Info, Stagioni ed Episodi -->
       <div class="details-info-area">
         <h1 class="details-title" id="detail-title">Nome Anime</h1>
+        <div id="detail-subtitle" style="display:none; color:#94a3b8; font-size:0.95rem; font-style:italic; margin:-4px 0 12px;"></div>
         <div class="details-meta">
           <span id="detail-episodes">📺 -- Episodi</span>
           <span id="detail-status">🟢 Status</span>
@@ -832,6 +833,151 @@
       return new Map(episodes.map(n => [n, cache.get(n) || null]));
     }
 
+    // ================== TITOLI IN ITALIANO (Wikidata) ==================
+    // Kitsu non ha titoli italiani: li prendiamo da Wikidata, che collega ogni anime al suo ID Kitsu (proprietà P11495).
+    // Ordine: titolo italiano -> titolo inglese (Kitsu) -> titolo originale.
+    const WIKIDATA_SPARQL = 'https://query.wikidata.org/sparql';
+    const itTitleCache = readJsonSafe('binge_it_titles', {}); // kitsuId -> { t: titolo|null, at: data }
+    const IT_TITLE_TTL = 30 * 86400000;
+    let titleMode = localStorage.getItem('binge_title_mode') || 'it'; // 'it' oppure 'orig'
+
+    const ORDINALI = { prima: 1, seconda: 2, terza: 3, quarta: 4, quinta: 5, sesta: 6, settima: 7, ottava: 8, nona: 9, decima: 10 };
+    // Wikidata descrive le stagioni ("seconda stagione de L'attacco dei giganti"): le trasformiamo in titoli
+    function cleanItalianTitle(label, otherTitle) {
+      if (!label) return null;
+      let t = label.trim();
+      const m = /^(\w+) stagione (?:di|de|del|della|dello|dei|degli|delle|d')\s?(.+)$/i.exec(t);
+      if (m && ORDINALI[m[1].toLowerCase()]) {
+        const n = ORDINALI[m[1].toLowerCase()];
+        t = n === 1 ? m[2] : `${m[2]} - Stagione ${n}`;
+      }
+      const part = /\bpart(?:e)?\s*(\d+)/i.exec(otherTitle || '');
+      if (part && !/parte\s*\d/i.test(t)) t += ` (Parte ${part[1]})`;
+      return t.charAt(0).toUpperCase() + t.slice(1);
+    }
+
+    function titleOf(anime) {
+      const orig = anime.titleOriginal || anime.title;
+      if (titleMode === 'orig') return orig;
+      const it = itTitleCache[anime.id]?.t;
+      return it || anime.titleEn || orig;
+    }
+    function otherTitleOf(anime) {
+      const shown = titleOf(anime);
+      const orig = anime.titleOriginal || anime.title;
+      if (titleMode === 'orig') return (itTitleCache[anime.id]?.t || anime.titleEn || '') !== shown ? (itTitleCache[anime.id]?.t || anime.titleEn || '') : '';
+      return orig !== shown ? orig : '';
+    }
+
+    let pendingTitleIds = new Set();
+    let titleTimer = null;
+    let titleFetchRunning = false;
+    let titleRetryDelay = 5000;
+    // Chiede a Wikidata i titoli italiani mancanti (a gruppi, con un piccolo ritardo per unire le richieste)
+    function requestItalianTitles(ids) {
+      const now = Date.now();
+      ids.forEach(id => {
+        const c = itTitleCache[id];
+        if (!c || now - c.at > IT_TITLE_TTL) pendingTitleIds.add(String(id));
+      });
+      if (pendingTitleIds.size === 0) return;
+      if (titleFetchRunning) return; // ci pensa la richiesta in corso, al termine
+      clearTimeout(titleTimer);
+      titleTimer = setTimeout(fetchPendingTitles, 150);
+    }
+    // Una richiesta alla volta; se Wikidata è occupato riprova più tardi (5s, 10s, 20s... fino a 2 minuti)
+    async function fetchPendingTitles() {
+      if (titleFetchRunning) return;
+      titleFetchRunning = true;
+      const ids = [...pendingTitleIds].slice(0, 150);
+      ids.forEach(id => pendingTitleIds.delete(id));
+      if (ids.length === 0) { titleFetchRunning = false; return; }
+      // ?n = quante serie Kitsu condividono lo stesso elemento Wikidata (es. due archi della stessa stagione)
+      const q = `SELECT ?k ?it (COUNT(DISTINCT ?k2) AS ?n) WHERE { VALUES ?k { ${ids.map(i => `"${i.replace(/\D/g, '')}"`).join(' ')} } ?item wdt:P11495 ?k; wdt:P11495 ?k2. OPTIONAL { ?item rdfs:label ?it FILTER(LANG(?it) = "it") } } GROUP BY ?k ?it`;
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 15000);
+        const res = await fetch(`${WIKIDATA_SPARQL}?format=json&query=${encodeURIComponent(q)}`, { headers: { Accept: 'application/sparql-results+json' }, signal: controller.signal });
+        clearTimeout(timer);
+        if (!res.ok) throw new Error(`Wikidata HTTP ${res.status}`);
+        const json = await res.json();
+        const found = {};
+        (json.results?.bindings || []).forEach(b => { if (b.it) found[b.k.value] = { label: b.it.value, shared: +b.n.value > 1 }; });
+        const now = Date.now();
+        ids.forEach(id => {
+          const a = animeCache.get(id) || savedList.find(x => x.id === id);
+          const en = a?.titleEn || '';
+          const f = found[id];
+          let t = f ? cleanItalianTitle(f.label, en) : null;
+          // Più serie sullo stesso elemento (archi diversi): se il titolo inglese le distingue, usiamo quello
+          if (f && f.shared && !/\bpart\s*\d/i.test(en) && /( - |\barc\b|movie|film)/i.test(en)) t = null;
+          itTitleCache[id] = { t, at: now };
+        });
+        try { localStorage.setItem('binge_it_titles', JSON.stringify(itTitleCache)); } catch (e) {}
+        refreshTitles(ids);
+        titleRetryDelay = 5000;
+      } catch (e) {
+        console.warn('Titoli italiani non disponibili, riprovo più tardi:', e.message);
+        ids.forEach(id => pendingTitleIds.add(id));
+        titleFetchRunning = false;
+        clearTimeout(titleTimer);
+        titleTimer = setTimeout(fetchPendingTitles, titleRetryDelay);
+        titleRetryDelay = Math.min(titleRetryDelay * 2, 120000);
+        return;
+      }
+      titleFetchRunning = false;
+      if (pendingTitleIds.size > 0) { clearTimeout(titleTimer); titleTimer = setTimeout(fetchPendingTitles, 300); }
+    }
+
+    // Aggiorna i titoli già mostrati sulla pagina
+    function refreshTitles(ids) {
+      const set = ids ? new Set(ids.map(String)) : null;
+      const update = (a) => { if (a && (!set || set.has(a.id))) a.title = titleOf(a); };
+      animeCache.forEach(update);
+      savedList.forEach(update);
+      heroAnimeList.forEach(update);
+      document.querySelectorAll('[data-title-id]').forEach(el => {
+        const id = el.dataset.titleId;
+        if (set && !set.has(id)) return;
+        const a = animeCache.get(id) || savedList.find(x => x.id === id);
+        if (!a) return;
+        const t = titleOf(a) + (el.dataset.titleSuffix || '');
+        if (el.tagName === 'IMG') el.alt = t; else el.textContent = t;
+        if (el.closest('.netflix-card')) el.closest('.netflix-card').title = titleOf(a);
+      });
+      if (selectedAnimeId && (!set || set.has(selectedAnimeId)) && document.getElementById('view-details').style.display === 'block') {
+        const a = animeCache.get(selectedAnimeId);
+        if (a) { document.title = `${titleOf(a)} - BINGE`; renderOtherTitle(a); }
+      }
+    }
+
+    function setTitleMode(mode) {
+      titleMode = mode;
+      localStorage.setItem('binge_title_mode', mode);
+      refreshTitles();
+      const reco = savedList[savedList.length - 1];
+      if (reco) document.getElementById('reco-title').innerText = `🤖 Consigliati per Te (perché ti piace ${titleOf(reco)})`;
+      initUserSession();
+      showToast(mode === 'it' ? 'Titoli in italiano (o inglese se manca la traduzione).' : 'Titoli originali (giapponesi).');
+    }
+
+    // Ricerca per titolo italiano: Wikidata -> ID Kitsu
+    async function searchItalianTitles(query) {
+      const text = query.replace(/["\\]/g, ' ').trim();
+      if (text.length < 3) return [];
+      const q = `SELECT ?k ?num WHERE {
+        SERVICE wikibase:mwapi { bd:serviceParam wikibase:endpoint "www.wikidata.org"; wikibase:api "EntitySearch";
+          mwapi:search "${text}"; mwapi:language "it". ?item wikibase:apiOutputItem mwapi:item. ?num wikibase:apiOrdinal true. }
+        ?item wdt:P11495 ?k. } ORDER BY ?num LIMIT 20`;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10000);
+      try {
+        const res = await fetch(`${WIKIDATA_SPARQL}?format=json&query=${encodeURIComponent(q)}`, { headers: { Accept: 'application/sparql-results+json' }, signal: controller.signal });
+        if (!res.ok) throw new Error(`Wikidata HTTP ${res.status}`);
+        return [...new Set((await res.json()).results.bindings.map(b => b.k.value))];
+      } finally { clearTimeout(timer); }
+    }
+
     // ================== UTILITY ==================
     function escapeHtml(str) {
       return String(str ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -881,9 +1027,11 @@
 
     function mapAnime(item) {
       const a = item.attributes || {};
-      return {
+      const anime = {
         id: String(item.id),
-        title: a.canonicalTitle || a.titles?.en || a.titles?.en_jp || 'Senza titolo',
+        title: '',
+        titleOriginal: a.titles?.en_jp || a.canonicalTitle || a.titles?.en || 'Senza titolo',
+        titleEn: a.titles?.en || a.titles?.en_us || null,
         coverImage: getPosterImage(a),
         bannerImage: a.coverImage?.large || a.coverImage?.original || getPosterImage(a),
         wideImage: a.coverImage?.original || a.coverImage?.large || null,
@@ -896,12 +1044,14 @@
         nextRelease: a.nextRelease || null,
         subtype: a.subtype || ''
       };
+      anime.title = titleOf(anime);
+      return anime;
     }
 
     // Copia "leggera" per i preferiti salvati in locale
     function slimAnime(anime) {
-      const { id, title, coverImage, synopsis, episodeCount, episodes, status, startDate } = anime;
-      return { id, title, coverImage, synopsis, episodeCount, episodes, status, startDate };
+      const { id, title, titleOriginal, titleEn, coverImage, synopsis, episodeCount, episodes, status, startDate } = anime;
+      return { id, title, titleOriginal: titleOriginal || title, titleEn: titleEn || null, coverImage, synopsis, episodeCount, episodes, status, startDate };
     }
 
     // ================== STATO ==================
@@ -997,6 +1147,7 @@
         document.getElementById('favorites-title').innerText = `❤️ Preferiti di ${currentUser}`;
         document.getElementById('auth-menu-items').innerHTML = `
           <div class="dropdown-item" onclick="openCustomModal()">🎨 Personalizza (sfondo, avatar, icona)</div>
+          ${titleModeMenuItem()}
           <div class="dropdown-item" onclick="openCloudModal()">☁️ Sincronizza Dispositivi</div>
           <div class="dropdown-item" onclick="checkFavoritesUpdates(true)">🔄 Controlla nuovi episodi</div>
           <div class="dropdown-item" id="sys-notif-item" onclick="enableSystemNotifications()">${systemNotifLabel()}</div>
@@ -1008,7 +1159,8 @@
         document.getElementById('main-menu-btn').innerText = 'Accedi ▼';
         document.getElementById('favorites-title').innerText = '❤️ I Tuoi Preferiti (Accedi per salvare)';
         document.getElementById('auth-menu-items').innerHTML = `<div class="dropdown-item" onclick="openAuthModal()">🔑 Accedi / Registrati</div>
-          <div class="dropdown-item" onclick="openCustomModal()">🎨 Personalizza (sfondo, icona)</div>${installMenuItem()}`;
+          <div class="dropdown-item" onclick="openCustomModal()">🎨 Personalizza (sfondo, icona)</div>
+          ${titleModeMenuItem()}${installMenuItem()}`;
       }
       applyWallpaper();
       renderNotifications();
@@ -1415,7 +1567,10 @@
       const item = heroAnimeList[currentHeroIndex];
       document.getElementById('hero-bg').style.backgroundImage = `url("${encodeURI(item.bannerImage)}")`;
       document.getElementById('hero-tag').innerText = `#${index + 1} IN TENDENZA`;
-      document.getElementById('hero-title').innerText = item.title;
+      const heroTitle = document.getElementById('hero-title');
+      heroTitle.innerText = titleOf(item);
+      heroTitle.dataset.titleId = item.id;
+      requestItalianTitles(heroAnimeList.map(a => a.id));
       document.getElementById('hero-desc').innerText = item.synopsis;
       const playBtn = document.getElementById('hero-play-btn');
       playBtn.innerText = 'Guarda Scheda';
@@ -1450,9 +1605,10 @@
       card.title = anime.title;
       card.onclick = () => openDetails(anime.id);
       card.innerHTML = `
-        <img src="${escapeHtml(anime.coverImage || PLACEHOLDER_POSTER)}" alt="${escapeHtml(anime.title)}" loading="lazy">
+        <img src="${escapeHtml(anime.coverImage || PLACEHOLDER_POSTER)}" alt="${escapeHtml(anime.title)}" loading="lazy" data-title-id="${escapeHtml(anime.id)}">
         <div class="status-badge ${badge.class}">${badge.label}</div>
-        <div class="card-title">${escapeHtml(anime.title)}</div>`;
+        <div class="card-title" data-title-id="${escapeHtml(anime.id)}">${escapeHtml(anime.title)}</div>`;
+      requestItalianTitles([anime.id]);
       const img = card.querySelector('img');
       img.onerror = () => { img.onerror = null; img.src = PLACEHOLDER_POSTER; };
       return card;
@@ -1514,7 +1670,7 @@
         return;
       }
       const recent = savedList.slice(-3);
-      title.innerText = `🤖 Consigliati per Te (perché ti piace ${recent[recent.length - 1].title})`;
+      title.innerText = `🤖 Consigliati per Te (perché ti piace ${titleOf(recent[recent.length - 1])})`;
       loadRow(async () => {
         const counts = {}, sizes = {};
         for (const fav of recent) {
@@ -1574,7 +1730,27 @@
         if (!query) return setSearchMode(false);
         if (query.length < 2) return;
         setSearchMode(true, `Risultati Ricerca: "${query}"`);
-        loadRow(`/anime?filter[text]=${encodeURIComponent(query)}&page[limit]=${PAGE_LIMIT}`, 'search-grid', { emptyMsg: `Nessun risultato per "${query}".` });
+        loadRow(async () => {
+          // In parallelo: ricerca Kitsu (titoli originali/inglesi) e Wikidata (titoli italiani)
+          const [kitsu, italian] = await Promise.allSettled([
+            kitsuFetch(`/anime?filter[text]=${encodeURIComponent(query)}&page[limit]=${PAGE_LIMIT}`),
+            searchItalianTitles(query)
+          ]);
+          const fromKitsu = kitsu.status === 'fulfilled' ? (kitsu.value.data || []).map(mapAnime) : [];
+          let fromItalian = [];
+          if (italian.status === 'fulfilled' && italian.value.length > 0) {
+            const ids = italian.value.filter(id => !fromKitsu.some(a => a.id === id)).slice(0, PAGE_LIMIT);
+            if (ids.length > 0) {
+              try {
+                const data = await kitsuFetch(`/anime?filter[id]=${ids.join(',')}&page[limit]=${PAGE_LIMIT}`);
+                const byId = new Map((data.data || []).map(mapAnime).map(a => [a.id, a]));
+                fromItalian = ids.map(id => byId.get(id)).filter(Boolean);
+              } catch (e) {}
+            }
+          }
+          if (kitsu.status === 'rejected' && fromItalian.length === 0) throw kitsu.reason;
+          return [...fromItalian, ...fromKitsu];
+        }, 'search-grid', { emptyMsg: `Nessun risultato per "${query}".` });
       }, 400);
     }
 
@@ -1649,8 +1825,13 @@
     }
 
     function renderDetailsHeader(anime) {
+      if (anime.titleOriginal) anime.title = titleOf(anime);
       document.title = `${anime.title} - BINGE`;
-      document.getElementById('detail-title').innerText = anime.title;
+      const dt = document.getElementById('detail-title');
+      dt.innerText = anime.title;
+      dt.dataset.titleId = anime.id;
+      renderOtherTitle(anime);
+      if (anime.titleOriginal) requestItalianTitles([anime.id]);
       const poster = document.getElementById('detail-poster');
       poster.onerror = () => { poster.onerror = null; poster.src = PLACEHOLDER_POSTER; };
       poster.src = anime.coverImage || PLACEHOLDER_POSTER;
@@ -1660,6 +1841,14 @@
       document.getElementById('detail-description').innerText = anime.synopsis;
       document.getElementById('save-btn').style.display = '';
       refreshSaveButton();
+    }
+
+    // Sotto il titolo mostriamo l'altro nome (originale o italiano), se diverso
+    function renderOtherTitle(anime) {
+      const el = document.getElementById('detail-subtitle');
+      const other = anime.titleOriginal ? otherTitleOf(anime) : '';
+      el.textContent = other;
+      el.style.display = other ? 'block' : 'none';
     }
 
     function refreshSaveButton() {
@@ -1706,12 +1895,12 @@
       } catch (e) {}
 
       if (entries.length === 0) {
-        const cleanTitle = anime.title.split(/[:\-–(]/)[0].trim();
+        const cleanTitle = (anime.titleOriginal || anime.title).split(/[:\-–(]/)[0].trim();
         if (cleanTitle.length >= 3) {
           try {
             const data = await kitsuFetch(`/anime?filter[text]=${encodeURIComponent(cleanTitle)}&page[limit]=10`);
             const prefix = cleanTitle.toLowerCase().slice(0, Math.min(8, cleanTitle.length));
-            entries = (data.data || []).map(mapAnime).filter(a => a.id !== anime.id && a.title.toLowerCase().startsWith(prefix));
+            entries = (data.data || []).map(mapAnime).filter(a => a.id !== anime.id && a.titleOriginal.toLowerCase().startsWith(prefix));
           } catch (e) {}
         }
       }
@@ -1719,12 +1908,15 @@
 
       const all = [anime, ...entries.filter((a, i, arr) => a.id !== anime.id && arr.findIndex(b => b.id === a.id) === i)];
       all.sort((a, b) => (a.startDate || '9999').localeCompare(b.startDate || '9999'));
+      requestItalianTitles(all.map(a => a.id));
       tabsContainer.style.display = 'flex';
       all.forEach(item => {
         animeCache.set(item.id, item);
         const tab = document.createElement('div');
         tab.className = `season-tab ${item.id === anime.id ? 'active' : ''}`;
         tab.innerText = item.title + (item.startDate ? ` (${item.startDate.slice(0, 4)})` : '');
+        tab.dataset.titleId = item.id;
+        tab.dataset.titleSuffix = item.startDate ? ` (${item.startDate.slice(0, 4)})` : '';
         tab.onclick = () => { if (item.id !== selectedAnimeId) openDetails(item.id); };
         tabsContainer.appendChild(tab);
       });
@@ -1918,7 +2110,7 @@
       for (const offset of [0, 20]) {
         const data = await kitsuFetch(`/anime?sort=popularityRank&page[limit]=${PAGE_LIMIT}&page[offset]=${offset}`);
         (data.data || []).map(mapAnime).forEach(a => {
-          const key = franchiseKey(a.title);
+          const key = franchiseKey(a.titleOriginal);
           if (!a.wideImage || seen.has(key) || list.length >= 18) return;
           seen.add(key);
           list.push({ id: a.id, title: a.title, wide: a.wideImage, tall: a.tallImage });
@@ -2140,6 +2332,12 @@
       showToast('BINGE è stata installata! La trovi tra le app del telefono.');
       initUserSession();
     });
+
+    function titleModeMenuItem() {
+      return titleMode === 'it'
+        ? `<div class="dropdown-item" onclick="setTitleMode('orig')">🇯🇵 Mostra titoli originali</div>`
+        : `<div class="dropdown-item" onclick="setTitleMode('it')">🇮🇹 Mostra titoli in italiano</div>`;
+    }
 
     function installMenuItem() {
       return isStandalone() ? '' : `<div class="dropdown-item" onclick="installApp()">📲 Installa app sul telefono</div>`;
