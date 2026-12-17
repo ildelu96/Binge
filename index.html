@@ -656,6 +656,76 @@
       throw lastError || new Error('Errore di rete');
     }
 
+    // ================== ANILIST (date e orari esatti degli episodi) ==================
+    // Kitsu spesso non ha le date degli episodi recenti: le prendiamo da AniList usando la mappatura ufficiale Kitsu -> AniList.
+    const ANILIST_URL = 'https://graphql.anilist.co';
+    const anilistIdMap = readJsonSafe('binge_anilist_map', {});
+    const anilistScheduleCache = new Map(); // anilistId -> Map(episodio -> Date)
+
+    function readJsonSafe(key, fallback) {
+      try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch (e) { return fallback; }
+    }
+
+    async function anilistQuery(query, variables) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10000);
+      try {
+        const res = await fetch(ANILIST_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: JSON.stringify({ query, variables }),
+          signal: controller.signal
+        });
+        if (!res.ok) throw new Error(`AniList HTTP ${res.status}`);
+        const json = await res.json();
+        if (json.errors) throw new Error(json.errors[0]?.message || 'AniList errore');
+        return json.data;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    // Restituisce l'ID AniList di un anime Kitsu (null se non esiste), con cache locale
+    async function getAnilistId(kitsuId) {
+      if (kitsuId in anilistIdMap) return anilistIdMap[kitsuId];
+      let id = null;
+      try {
+        const data = await kitsuFetch(`/anime/${kitsuId}/mappings?page[limit]=${PAGE_LIMIT}`);
+        const maps = (data.data || []).map(m => m.attributes || {});
+        const al = maps.find(m => m.externalSite === 'anilist/anime');
+        if (al && /^\d+$/.test(al.externalId)) id = +al.externalId;
+        else {
+          const mal = maps.find(m => m.externalSite === 'myanimelist/anime');
+          if (mal && /^\d+$/.test(mal.externalId)) {
+            const r = await anilistQuery('query($m:Int){Media(idMal:$m,type:ANIME){id}}', { m: +mal.externalId });
+            id = r?.Media?.id || null;
+          }
+        }
+      } catch (e) {
+        return null; // errore temporaneo: non salviamo in cache
+      }
+      anilistIdMap[kitsuId] = id;
+      try { localStorage.setItem('binge_anilist_map', JSON.stringify(anilistIdMap)); } catch (e) {}
+      return id;
+    }
+
+    // Date di uscita (con orario) per una lista di episodi
+    async function getAnilistAirDates(anilistId, episodes) {
+      if (!anilistId || episodes.length === 0) return new Map();
+      if (!anilistScheduleCache.has(anilistId)) anilistScheduleCache.set(anilistId, new Map());
+      const cache = anilistScheduleCache.get(anilistId);
+      const missing = [...new Set(episodes)].filter(n => !cache.has(n));
+      for (let i = 0; i < missing.length; i += 50) {
+        const chunk = missing.slice(i, i + 50);
+        const data = await anilistQuery(
+          'query($m:Int,$e:[Int]){Page(perPage:50){airingSchedules(mediaId:$m,episode_in:$e){episode airingAt}}}',
+          { m: anilistId, e: chunk });
+        chunk.forEach(n => cache.set(n, null));
+        (data?.Page?.airingSchedules || []).forEach(s => cache.set(s.episode, new Date(s.airingAt * 1000)));
+      }
+      return new Map(episodes.map(n => [n, cache.get(n) || null]));
+    }
+
     // ================== UTILITY ==================
     function escapeHtml(str) {
       return String(str ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1050,6 +1120,21 @@
         if (currentUser !== user) return;
         const today = todayStart();
 
+        // Calendario ufficiale AniList (episodio successivo + orario) per le serie in corso / in arrivo
+        const alInfo = new Map();
+        try {
+          const active = fresh.filter(a => a.status === 'current' || a.status === 'upcoming' || tracking[a.id]?.status === 'current');
+          const pairs = [];
+          for (const a of active) { const al = await getAnilistId(a.id); if (al) pairs.push([a.id, al]); }
+          for (let i = 0; i < pairs.length; i += 50) {
+            const chunk = pairs.slice(i, i + 50);
+            const r = await anilistQuery('query($ids:[Int]){Page(perPage:50){media(id_in:$ids){id status episodes nextAiringEpisode{episode airingAt}}}}',
+              { ids: chunk.map(p => p[1]) });
+            const byAl = new Map((r?.Page?.media || []).map(m => [m.id, m]));
+            chunk.forEach(([kid, al]) => { if (byAl.has(al)) alInfo.set(kid, byAl.get(al)); });
+          }
+        } catch (e) { console.warn('AniList non disponibile per le notifiche:', e.message); }
+
         for (const anime of fresh) {
           animeCache.set(anime.id, anime);
           const t = tracking[anime.id] || {};
@@ -1061,8 +1146,24 @@
             if (anime.status === 'finished') added += addNotification(anime, '🏁 La serie si è conclusa.', `${anime.id}:status:finished`);
           }
 
-          // Nuovi episodi usciti
-          if (anime.status === 'current' || anime.status === 'upcoming' || t.status === 'current') {
+          const al = alInfo.get(anime.id);
+          let alLatest = null;
+          if (al) {
+            if (al.nextAiringEpisode) alLatest = al.nextAiringEpisode.episode - 1;
+            else if (al.status === 'FINISHED' && al.episodes) alLatest = al.episodes;
+          }
+
+          // Nuovi episodi usciti (AniList)
+          if (alLatest !== null) {
+            if (alLatest > 0 && !firstCheck && t.lastEp && alLatest > t.lastEp) {
+              const newCount = alLatest - t.lastEp;
+              const msg = newCount > 1 ? `🆕 ${newCount} nuovi episodi! Ultimo: Ep. ${alLatest}` : `🆕 È uscito l'episodio ${alLatest}!`;
+              added += addNotification(anime, msg, `${anime.id}:ep:${alLatest}`);
+            }
+            if (alLatest > 0) t.lastEp = Math.max(t.lastEp || 0, alLatest);
+          }
+          // Nuovi episodi usciti (Kitsu, se AniList non ha dati)
+          else if (anime.status === 'current' || anime.status === 'upcoming' || t.status === 'current') {
             try {
               // Kitsu ignora sort=-number: leggiamo il totale e poi l'ultima pagina
               const head = await kitsuFetch(`/anime/${anime.id}/episodes?page[limit]=1`);
@@ -1095,12 +1196,14 @@
           }
 
           // Prossimo episodio in uscita entro 48 ore
-          if (anime.nextRelease) {
-            const next = new Date(anime.nextRelease);
+          const nextAt = al?.nextAiringEpisode ? new Date(al.nextAiringEpisode.airingAt * 1000) : (anime.nextRelease ? new Date(anime.nextRelease) : null);
+          if (nextAt) {
+            const next = nextAt;
             const diff = next - Date.now();
             if (!isNaN(next) && diff > 0 && diff < 48 * 3600 * 1000) {
               const when = next.toLocaleString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
-              added += addNotification(anime, `⏰ Prossimo episodio in uscita: ${when}`, `${anime.id}:next:${anime.nextRelease}`);
+              const epNum = al?.nextAiringEpisode?.episode;
+              added += addNotification(anime, `⏰ ${epNum ? `Episodio ${epNum}` : 'Prossimo episodio'} in uscita: ${when}`, `${anime.id}:next:${next.getTime()}`);
             }
           }
 
@@ -1492,30 +1595,63 @@
       } catch (e) {}
     }
 
-    // Puntate: paginazione da 20 (limite Kitsu), con pulsante "Carica altre"
+    // Puntate: paginazione da 20 (limite Kitsu), con pulsante "Carica altre".
+    // Date: Kitsu -> AniList (data e ora esatte) -> stima settimanale -> data di uscita per i film.
     async function loadKitsuEpisodes(anime, token) {
       const container = document.getElementById('detail-episodes-list');
       const moreBtn = document.getElementById('episodes-more-btn');
       let offset = 0;
       let totalFromApi = null;
-      const today = todayStart();
       let rendered = 0;
-
       let anchor = null;
-      function episodeCard(num, title, airdate) {
-        let d = parseLocalDate(airdate);
-        let estimated = false;
-        if (!d && typeof num === 'number') { d = estimateAirdate(anchor, num); estimated = !!d; }
+      const today = todayStart();
+      const anilistIdPromise = getAnilistId(anime.id);
+
+      function dateLabel(d, source) {
+        const base = formatDate(toIsoDate(d));
+        const time = source === 'anilist' && d > new Date()
+          ? ' alle ' + d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) : '';
+        return base + time + (source === 'stima' ? ' (stima)' : '');
+      }
+
+      function episodeCard(ep) {
         let dateText = '📅 Data non disponibile', cls = '';
-        if (d) {
-          const txt = formatDate(toIsoDate(d)) + (estimated ? ' (stima)' : '');
-          dateText = `📅 ${txt}`;
-          if (d > today) { dateText = `⏳ In uscita ${txt}`; cls = ' upcoming'; }
+        if (ep.date) {
+          const txt = dateLabel(ep.date, ep.source);
+          const upcoming = ep.source === 'anilist' ? ep.date > new Date() : ep.date > today;
+          dateText = upcoming ? `⏳ In uscita ${txt}` : `📅 ${txt}`;
+          if (upcoming) cls = ' upcoming';
         }
         const div = document.createElement('div');
         div.className = 'episode-card';
-        div.innerHTML = `<span class="ep-title">Ep. ${escapeHtml(num)}: ${escapeHtml(title)}</span><span class="ep-date${cls}">${escapeHtml(dateText)}</span>`;
+        div.innerHTML = `<span class="ep-title">Ep. ${escapeHtml(ep.num)}: ${escapeHtml(ep.title)}</span><span class="ep-date${cls}">${escapeHtml(dateText)}</span>`;
         return div;
+      }
+
+      // Completa le date mancanti: AniList, poi stima
+      async function fillDates(list) {
+        const missing = list.filter(ep => !ep.date && typeof ep.num === 'number').map(ep => ep.num);
+        if (missing.length > 0) {
+          try {
+            const alId = await anilistIdPromise;
+            const dates = await getAnilistAirDates(alId, missing);
+            list.forEach(ep => { const d = dates.get(ep.num); if (!ep.date && d) { ep.date = d; ep.source = 'anilist'; } });
+          } catch (e) { console.warn('AniList non disponibile:', e.message); }
+        }
+        // Film / special a episodio unico: data di uscita dell'anime
+        if (list.length === 1 && !list[0].date && anime.startDate && (anime.episodeCount || 1) === 1) {
+          list[0].date = parseLocalDate(anime.startDate); list[0].source = 'kitsu';
+        }
+        const lastKnown = [...list].reverse().find(ep => ep.date && typeof ep.num === 'number');
+        if (lastKnown) anchor = { number: lastKnown.num, date: new Date(lastKnown.date.getFullYear(), lastKnown.date.getMonth(), lastKnown.date.getDate()) };
+        else if (!anchor) anchor = makeAnchor(anime, null);
+        list.forEach(ep => {
+          if (!ep.date && typeof ep.num === 'number') {
+            const d = estimateAirdate(anchor, ep.num);
+            if (d) { ep.date = d; ep.source = 'stima'; }
+          }
+        });
+        return list;
       }
 
       async function loadPage() {
@@ -1524,39 +1660,36 @@
         try {
           const data = await kitsuFetch(`/anime/${anime.id}/episodes?sort=number&page[limit]=${PAGE_LIMIT}&page[offset]=${offset}`);
           if (token !== detailsRequestToken) return;
-          if (offset === 0) container.innerHTML = '';
           totalFromApi = data.meta?.count ?? totalFromApi;
           const eps = data.data || [];
-          // Riferimento per stimare le date mancanti: ultimo episodio con data noto
-          const lastDated = eps.map(e => e.attributes || {}).filter(a => a.number && parseLocalDate(a.airdate)).pop();
-          if (lastDated) anchor = makeAnchor(anime, lastDated);
-          else if (!anchor) anchor = makeAnchor(anime, null);
-          eps.forEach(ep => {
+          let list = eps.map(ep => {
             const a = ep.attributes || {};
-            const num = a.number ?? '-';
-            container.appendChild(episodeCard(num, a.canonicalTitle || a.titles?.en_us || a.titles?.en_jp || `Episodio ${num}`, a.airdate));
-            rendered++;
+            const num = typeof a.number === 'number' ? a.number : (a.number ?? '-');
+            const date = parseLocalDate(a.airdate);
+            return { num, title: a.canonicalTitle || a.titles?.en_us || a.titles?.en_jp || `Episodio ${num}`, date, source: date ? 'kitsu' : null };
           });
           offset += eps.length;
-
           const hasMore = eps.length === PAGE_LIMIT && (totalFromApi == null || offset < totalFromApi);
-          if (!hasMore && rendered === 0) {
+
+          if (list.length === 0 && rendered === 0 && !hasMore) {
             // Kitsu non ha l'elenco delle puntate: generiamo le card in base al numero ufficiale
-            const total = anime.episodeCount;
-            if (total) {
-              anchor = makeAnchor(anime, null);
-              for (let i = 1; i <= total; i++) container.appendChild(episodeCard(i, `Episodio ${i}`, null));
-            } else {
-              container.innerHTML = '<div class="info-msg">Elenco puntate non ancora disponibile.</div>';
-            }
+            const total = Math.min(anime.episodeCount || 0, 300);
+            list = Array.from({ length: total }, (_, i) => ({ num: i + 1, title: `Episodio ${i + 1}`, date: null, source: null }));
           }
+          await fillDates(list);
+          if (token !== detailsRequestToken) return;
+
+          if (rendered === 0) container.innerHTML = '';
+          list.forEach(ep => { container.appendChild(episodeCard(ep)); rendered++; });
+          if (rendered === 0) container.innerHTML = '<div class="info-msg">Elenco puntate non ancora disponibile.</div>';
+
           moreBtn.style.display = hasMore ? 'block' : 'none';
           moreBtn.disabled = false;
           moreBtn.innerText = totalFromApi ? `⬇ Carica altre puntate (${offset}/${totalFromApi})` : '⬇ Carica altre puntate';
         } catch (e) {
           if (token !== detailsRequestToken) return;
           moreBtn.disabled = false;
-          if (offset === 0) {
+          if (rendered === 0) {
             container.innerHTML = '<div class="error-box">⚠️ Impossibile caricare le puntate. <button>Riprova</button></div>';
             container.querySelector('button').onclick = loadPage;
             moreBtn.style.display = 'none';
