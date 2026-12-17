@@ -306,6 +306,15 @@
       text-align: center;
     }
 
+    .card-seasons {
+      margin: -4px 6px 8px;
+      font-size: 0.65rem;
+      font-weight: 700;
+      color: var(--accent-blue);
+      text-align: center;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+
     /* PANNELLO NOTIFICHE */
     .notif-drawer {
       display: none;
@@ -905,7 +914,7 @@
         (json.results?.bindings || []).forEach(b => { if (b.it) found[b.k.value] = { label: b.it.value, shared: +b.n.value > 1 }; });
         const now = Date.now();
         ids.forEach(id => {
-          const a = animeCache.get(id) || savedList.find(x => x.id === id);
+          const a = animeCache.get(id) || savedSeason(id);
           const en = a?.titleEn || '';
           const f = found[id];
           let t = f ? cleanItalianTitle(f.label, en) : null;
@@ -939,7 +948,7 @@
       document.querySelectorAll('[data-title-id]').forEach(el => {
         const id = el.dataset.titleId;
         if (set && !set.has(id)) return;
-        const a = animeCache.get(id) || savedList.find(x => x.id === id);
+        const a = animeCache.get(id) || savedSeason(id);
         if (!a) return;
         const t = titleOf(a) + (el.dataset.titleSuffix || '');
         if (el.tagName === 'IMG') el.alt = t; else el.textContent = t;
@@ -955,7 +964,7 @@
       titleMode = mode;
       localStorage.setItem('binge_title_mode', mode);
       refreshTitles();
-      const reco = savedList[savedList.length - 1];
+      const reco = [...savedList].sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0)).pop();
       if (reco) document.getElementById('reco-title').innerText = `🤖 Consigliati per Te (perché ti piace ${titleOf(reco)})`;
       initUserSession();
       showToast(mode === 'it' ? 'Titoli in italiano (o inglese se manca la traduzione).' : 'Titoli originali (giapponesi).');
@@ -1054,6 +1063,135 @@
       return { id, title, titleOriginal: titleOriginal || title, titleEn: titleEn || null, coverImage, synopsis, episodeCount, episodes, status, startDate };
     }
 
+    // ================== SERIE (tutte le stagioni insieme) ==================
+    // Un preferito è una serie intera: tutte le stagioni, film e speciali collegati (prequel/sequel su Kitsu).
+    const relationsCache = new Map();
+    function fetchRelations(id, roles = 'prequel,sequel', fresh = false) {
+      const key = `${id}|${roles}`;
+      if (fresh || !relationsCache.has(key)) {
+        const p = kitsuFetch(`/anime/${id}/media-relationships?filter[role]=${roles}&include=destination&page[limit]=${PAGE_LIMIT}`).then(rel => {
+          const destById = new Map((rel.included || []).filter(i => i.type === 'anime').map(i => [String(i.id), i]));
+          return (rel.data || []).map(r => {
+            const d = r.relationships?.destination?.data;
+            const item = d && d.type === 'anime' ? destById.get(String(d.id)) : null;
+            return item ? { role: r.attributes?.role, anime: mapAnime(item) } : null;
+          }).filter(Boolean);
+        });
+        relationsCache.set(key, p);
+        p.catch(() => relationsCache.delete(key));
+      }
+      return relationsCache.get(key);
+    }
+
+    function sortByDate(list) {
+      return list.sort((a, b) => (a.startDate || '9999').localeCompare(b.startDate || '9999'));
+    }
+
+    // Tutte le voci collegate da prequel/sequel (anche a ramo: es. film + serie TV dello stesso arco)
+    const seriesChainCache = new Map();
+    async function getSeriesChain(anime, fresh = false) {
+      const cached = seriesChainCache.get(anime.id);
+      if (!fresh && cached && Date.now() - cached.at < 10 * 60000) return cached.list;
+      const found = new Map([[anime.id, anime]]);
+      const visited = new Set();
+      let frontier = [anime.id];
+      while (frontier.length > 0 && visited.size < 40) {
+        const batch = frontier.filter(id => !visited.has(id)).slice(0, 4);
+        frontier = frontier.filter(id => !batch.includes(id));
+        if (batch.length === 0) break;
+        batch.forEach(id => visited.add(id));
+        const results = await Promise.all(batch.map(id => fetchRelations(id, 'prequel,sequel', fresh)));
+        results.flat().forEach(r => {
+          if (!found.has(r.anime.id)) { found.set(r.anime.id, r.anime); frontier.push(r.anime.id); }
+        });
+      }
+      const list = sortByDate([...found.values()]);
+      const entry = { at: Date.now(), list };
+      list.forEach(a => seriesChainCache.set(a.id, entry));
+      return list;
+    }
+
+    function seasonSlim(a) {
+      return { id: a.id, titleOriginal: a.titleOriginal || a.title, titleEn: a.titleEn || null, coverImage: a.coverImage,
+               subtype: a.subtype || '', startDate: a.startDate || null, status: a.status || '', episodeCount: a.episodeCount || null };
+    }
+    function isStarted(s) { return s.status === 'current' || s.status === 'finished'; }
+
+    // Costruisce il preferito "serie" a partire dalle sue stagioni
+    function buildSeries(seasons, extra = {}) {
+      const list = sortByDate(seasons.map(seasonSlim));
+      const tv = list.filter(s => s.subtype === 'TV' || s.subtype === 'ONA');
+      const root = tv[0] || list[0];
+      const started = list.filter(isStarted);
+      const latest = list.filter(s => s.status === 'current').pop() || started.filter(s => s.subtype === 'TV' || s.subtype === 'ONA').pop() || started.pop() || root;
+      // In corso se almeno una stagione è in onda; in arrivo se è annunciata una nuova stagione/film
+      const status = list.some(s => s.status === 'current') ? 'current'
+        : list.some(s => ['upcoming', 'unreleased', 'tba'].includes(s.status)) ? 'upcoming'
+        : (latest.status || '');
+      const series = {
+        ...slimAnime({ ...(extra.root || {}), ...root, title: '', synopsis: extra.synopsis || extra.root?.synopsis || '',
+                       episodes: '', status, coverImage: latest.coverImage || root.coverImage }),
+        seasons: list,
+        seasonIds: list.map(s => s.id),
+        latestId: latest.id,
+        chainAt: extra.chainAt || 0,
+        addedAt: extra.addedAt || Date.now()
+      };
+      series.title = titleOf(series);
+      series.episodes = seriesLabel(series);
+      return series;
+    }
+
+    function seriesLabel(series) {
+      const seasons = series.seasons || [];
+      if (seasons.length <= 1) return seasons[0]?.episodeCount ? `${seasons[0].episodeCount} Ep.` : '';
+      const n = { tv: 0, film: 0, altro: 0 };
+      seasons.forEach(s => { if (s.subtype === 'TV' || s.subtype === 'ONA') n.tv++; else if (s.subtype === 'movie') n.film++; else n.altro++; });
+      const parts = [];
+      if (n.tv) parts.push(`${n.tv} ${n.tv === 1 ? 'stagione' : 'stagioni'}`);
+      if (n.film) parts.push(`${n.film} film`);
+      if (n.altro) parts.push(`${n.altro} ${n.altro === 1 ? 'speciale' : 'speciali'}`);
+      return parts.join(' · ');
+    }
+
+    // Converte i preferiti del vecchio formato (una voce per stagione) e unisce le voci della stessa serie
+    function normalizeSavedList(list) {
+      const out = [];
+      (list || []).filter(a => a && a.id).forEach((a, i) => {
+        // addedAt progressivo per mantenere l'ordine originale dei vecchi preferiti
+        const item = a.seasonIds && a.seasons ? a : buildSeries([{ ...a, id: String(a.id) }], { root: a, chainAt: 0, addedAt: a.addedAt || i + 1 });
+        mergeIntoList(out, item);
+      });
+      return out;
+    }
+    function mergeIntoList(list, series) {
+      const ids = new Set(series.seasonIds);
+      const overlapping = list.filter(s => s.seasonIds.some(id => ids.has(id)));
+      if (overlapping.length === 0) { list.push(series); return series; }
+      const seasons = new Map();
+      [...overlapping, series].forEach(s => s.seasons.forEach(x => seasons.set(x.id, x)));
+      const first = overlapping[0];
+      const merged = buildSeries([...seasons.values()], {
+        synopsis: first.synopsis, root: first,
+        chainAt: Math.min(...[...overlapping, series].map(s => s.chainAt || 0)),
+        addedAt: Math.max(...[...overlapping, series].map(s => s.addedAt || 0))
+      });
+      const pos = list.indexOf(first);
+      overlapping.forEach(s => list.splice(list.indexOf(s), 1));
+      list.splice(Math.min(pos, list.length), 0, merged);
+      return merged;
+    }
+    function findSeries(id) { return savedList.find(s => s.id === id || (s.seasonIds || []).includes(id)) || null; }
+    function savedSeason(id) {
+      const s = findSeries(id);
+      if (!s) return null;
+      if (s.id === id) return s;
+      const season = s.seasons.find(x => x.id === id);
+      return season ? { ...season, title: titleOf(season), episodes: season.episodeCount ? `${season.episodeCount} Ep.` : 'N.D.', synopsis: '' } : null;
+    }
+    function allSavedIds() { return new Set(savedList.flatMap(s => s.seasonIds || [s.id])); }
+    function saveFavorites() { if (currentUser) writeJson(`binge_saved_${currentUser}`, savedList); }
+
     // ================== STATO ==================
     let currentUser = localStorage.getItem('binge_current_user') || null;
     let usersDb = readJson('binge_users_db', {});
@@ -1141,7 +1279,9 @@
 
     function initUserSession() {
       if (currentUser) {
-        savedList = readJson(`binge_saved_${currentUser}`, []).filter(a => a && a.id);
+        const stored = readJson(`binge_saved_${currentUser}`, []);
+        savedList = normalizeSavedList(stored);
+        if (savedList.length !== stored.length || stored.some(a => a && !a.seasonIds)) saveFavorites();
         userNotifications = readJson(`binge_notifs_${currentUser}`, []);
         renderMenuButton();
         document.getElementById('favorites-title').innerText = `❤️ Preferiti di ${currentUser}`;
@@ -1258,7 +1398,7 @@
     async function generateCloudCode() {
       if (!currentUser) return openAuthModal();
       if (savedList.length === 0) return showToast('Non hai nessun anime nei preferiti da sincronizzare.');
-      const syncData = { v: 2, user: currentUser, data: savedList.map(slimAnime) };
+      const syncData = { v: 3, user: currentUser, data: savedList };
       const code = btoa(unescape(encodeURIComponent(JSON.stringify(syncData))));
       const box = document.getElementById('cloud-code-box');
       box.value = code;
@@ -1286,13 +1426,18 @@
       try {
         const decoded = decodeSyncCode(input);
         if (!decoded || !Array.isArray(decoded.data)) throw new Error('formato');
-        const existingIds = new Set(savedList.map(a => a.id));
-        const filteredNew = decoded.data
-          .filter(a => a && a.id && a.title && !existingIds.has(String(a.id)))
-          .map(a => slimAnime({ ...a, id: String(a.id), coverImage: a.coverImage || PLACEHOLDER_POSTER }));
-        savedList = [...savedList, ...filteredNew];
-        writeJson(`binge_saved_${currentUser}`, savedList);
-        showToast(`Sincronizzazione completata! Aggiunti ${filteredNew.length} anime.`);
+        const incoming = normalizeSavedList(decoded.data
+          .filter(a => a && a.id && (a.title || a.titleOriginal))
+          .map(a => ({ ...a, id: String(a.id), coverImage: a.coverImage || PLACEHOLDER_POSTER })));
+        const before = savedList.length;
+        let touched = 0;
+        incoming.forEach(series => {
+          const known = series.seasonIds.every(id => allSavedIds().has(id));
+          if (!known) { mergeIntoList(savedList, series); touched++; }
+        });
+        saveFavorites();
+        const nuove = Math.max(0, savedList.length - before);
+        showToast(`Sincronizzazione completata! ${nuove} nuove serie${touched > nuove ? `, ${touched - nuove} aggiornate` : ''}.`);
         closeCloudModal();
         renderFavoritesRow();
         loadRecommendations();
@@ -1376,8 +1521,10 @@
     // Controlla i preferiti: nuovi episodi usciti, episodi in arrivo, cambi di stato
     let checkingUpdates = false;
     let lastUpdateCheck = 0;
+    let recheckPending = false;
     async function checkFavoritesUpdates(manual) {
-      if (!currentUser || checkingUpdates) return;
+      if (!currentUser) return;
+      if (checkingUpdates) { recheckPending = true; return; } // rifacciamo il controllo appena finisce quello in corso
       if (savedList.length === 0) { if (manual) showToast('Aggiungi qualche anime ai preferiti per ricevere notifiche.'); return; }
       checkingUpdates = true;
       lastUpdateCheck = Date.now();
@@ -1387,7 +1534,31 @@
       const tracking = readJson(trackKey, {});
       let added = 0;
       try {
-        const ids = savedList.map(a => a.id);
+        // 1) Una volta al giorno ricontrolliamo le stagioni di ogni serie: se ne esce/viene annunciata una nuova, la aggiungiamo
+        for (const series of [...savedList]) {
+          if (Date.now() - (series.chainAt || 0) < 24 * 3600 * 1000) continue;
+          const start = series.seasons.find(x => x.id === series.latestId) || series.seasons[0];
+          let chain;
+          try { chain = await getSeriesChain({ ...start, title: titleOf(start) }, true); } catch (e) { continue; }
+          if (currentUser !== user || !savedList.includes(series)) continue;
+          const announce = series.chainAt > 0; // i preferiti appena convertiti dal vecchio formato non generano avvisi
+          const known = new Set(series.seasonIds);
+          chain.filter(a => !known.has(a.id)).forEach(a => {
+            if (announce) {
+              const quando = a.startDate ? ` (uscita: ${formatDate(a.startDate)})` : '';
+              const tipo = a.subtype === 'movie' ? 'Nuovo film' : (a.subtype === 'TV' || a.subtype === 'ONA') ? 'Nuova stagione' : 'Nuovo speciale';
+              added += addNotification(a, `🎉 ${tipo} della serie${quando}: aggiunto ai preferiti!`, `${a.id}:newseason`);
+            }
+          });
+          const seasons = new Map(series.seasons.map(x => [x.id, x]));
+          chain.forEach(a => seasons.set(a.id, a));
+          savedList.splice(savedList.indexOf(series), 1);
+          mergeIntoList(savedList, buildSeries([...seasons.values()], { synopsis: series.synopsis, chainAt: Date.now(), addedAt: series.addedAt }));
+        }
+        if (currentUser !== user) return;
+
+        // 2) Dati aggiornati di tutte le stagioni di tutte le serie
+        const ids = [...allSavedIds()];
         const fresh = [];
         for (let i = 0; i < ids.length; i += PAGE_LIMIT) {
           const chunk = ids.slice(i, i + PAGE_LIMIT);
@@ -1497,16 +1668,18 @@
           t.status = anime.status;
           tracking[anime.id] = t;
 
-          // Aggiorna i dati salvati (stato, numero episodi)
-          const idx = savedList.findIndex(a => a.id === anime.id);
-          if (idx > -1) savedList[idx] = slimAnime(anime);
+          // Aggiorna i dati salvati della stagione (stato, numero episodi, copertina)
+          const ser = findSeries(anime.id);
+          if (ser) { const i = ser.seasons.findIndex(x => x.id === anime.id); if (i > -1) ser.seasons[i] = seasonSlim(anime); }
         }
         if (currentUser !== user) return;
+        savedList = savedList.map(ser => buildSeries(ser.seasons, { synopsis: ser.synopsis, chainAt: ser.chainAt, addedAt: ser.addedAt }));
         writeJson(trackKey, tracking);
         writeJson(`binge_saved_${user}`, savedList);
         saveNotifications();
         renderNotifications();
         renderFavoritesRow();
+        refreshSaveButton();
         if (manual) showToast(added > 0 ? `${added} nuove notifiche!` : 'Nessuna novità sui tuoi preferiti.');
         else if (added > 0) showToast(`🔔 ${added} nuove notifiche sui tuoi preferiti!`);
       } catch (err) {
@@ -1514,6 +1687,7 @@
         if (manual) showToast('Impossibile controllare gli aggiornamenti. Riprova più tardi.', true);
       } finally {
         checkingUpdates = false;
+        if (recheckPending) { recheckPending = false; setTimeout(() => checkFavoritesUpdates(false), 500); }
       }
     }
 
@@ -1598,16 +1772,17 @@
       return ({ current: '🔵 IN CORSO', finished: '🟢 CONCLUSO', upcoming: '🟣 IN ARRIVO', unreleased: '🟣 NON ANCORA USCITO', tba: '🟣 DA ANNUNCIARE' })[status] || '⚪ N.D.';
     }
 
-    function createCard(anime) {
+    function createCard(anime, opts = {}) {
       const badge = getAnimeBadge(anime.status);
       const card = document.createElement('div');
       card.className = 'netflix-card';
       card.title = anime.title;
-      card.onclick = () => openDetails(anime.id);
+      card.onclick = () => openDetails(opts.openId || anime.id);
       card.innerHTML = `
         <img src="${escapeHtml(anime.coverImage || PLACEHOLDER_POSTER)}" alt="${escapeHtml(anime.title)}" loading="lazy" data-title-id="${escapeHtml(anime.id)}">
         <div class="status-badge ${badge.class}">${badge.label}</div>
-        <div class="card-title" data-title-id="${escapeHtml(anime.id)}">${escapeHtml(anime.title)}</div>`;
+        <div class="card-title" data-title-id="${escapeHtml(anime.id)}">${escapeHtml(anime.title)}</div>
+        ${opts.label ? `<div class="card-seasons">📚 ${escapeHtml(opts.label)}</div>` : ''}`;
       requestItalianTitles([anime.id]);
       const img = card.querySelector('img');
       img.onerror = () => { img.onerror = null; img.src = PLACEHOLDER_POSTER; };
@@ -1657,19 +1832,23 @@
         container.innerHTML = '<div class="info-msg">Nessun anime nei preferiti. Apri una scheda e premi "Aggiungi ai Preferiti".</div>';
         return;
       }
-      [...savedList].reverse().forEach(anime => container.appendChild(createCard(anime)));
+      // Una sola card per serie: apre la stagione più recente (le altre sono nelle schede "stagioni")
+      [...savedList].sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0)).forEach(series => {
+        const multi = (series.seasons || []).length > 1;
+        container.appendChild(createCard(series, { openId: series.latestId || series.id, label: multi ? seriesLabel(series) : '' }));
+      });
     }
 
     // Consigliati: generi dei preferiti più recenti, escludendo quelli già salvati
     function loadRecommendations() {
       const title = document.getElementById('reco-title');
-      const exclude = new Set(savedList.map(a => a.id));
+      const exclude = allSavedIds();
       if (savedList.length === 0) {
         title.innerText = '🤖 Consigliati per Te (i più votati)';
         loadRow(`/anime?sort=-averageRating&filter[subtype]=TV&page[limit]=${PAGE_LIMIT}`, 'row-ai-recommendations');
         return;
       }
-      const recent = savedList.slice(-3);
+      const recent = [...savedList].sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0)).slice(-3);
       title.innerText = `🤖 Consigliati per Te (perché ti piace ${titleOf(recent[recent.length - 1])})`;
       loadRow(async () => {
         const counts = {}, sizes = {};
@@ -1791,7 +1970,7 @@
     async function loadDetails(id) {
       const token = ++detailsRequestToken;
       selectedAnimeId = id;
-      let anime = animeCache.get(id) || savedList.find(a => a.id === id);
+      let anime = animeCache.get(id) || savedSeason(id);
 
       // Mostra subito quello che abbiamo, poi aggiorna con i dati freschi
       if (anime) renderDetailsHeader(anime);
@@ -1857,8 +2036,12 @@
         saveBtn.innerText = '🔒 Accedi per Salvare';
         saveBtn.onclick = openAuthModal;
       } else {
-        const isSaved = savedList.some(item => item.id === selectedAnimeId);
-        saveBtn.innerText = isSaved ? '❌ Rimuovi dai Preferiti' : '➕ Aggiungi ai Preferiti';
+        const series = findSeries(selectedAnimeId);
+        const multi = series && series.seasons.length > 1;
+        saveBtn.innerText = savingSeries ? '⏳ Aggiungo tutte le stagioni...'
+          : series ? (multi ? `❌ Rimuovi serie dai Preferiti (${seriesLabel(series)})` : '❌ Rimuovi dai Preferiti')
+          : '➕ Aggiungi ai Preferiti';
+        saveBtn.disabled = savingSeries;
         saveBtn.onclick = toggleSaveAnime;
       }
     }
@@ -1869,30 +2052,19 @@
       tabsContainer.innerHTML = '';
       tabsContainer.style.display = 'none';
       let entries = [];
-      // Segue la catena ufficiale prequel -> sequel (fino a 10 passi per lato)
-      const seen = new Set([anime.id]);
-      async function relations(id, roles) {
-        const rel = await kitsuFetch(`/anime/${id}/media-relationships?filter[role]=${roles}&include=destination&page[limit]=${PAGE_LIMIT}`);
-        const destById = new Map((rel.included || []).filter(i => i.type === 'anime').map(i => [String(i.id), i]));
-        return (rel.data || []).map(r => {
-          const d = r.relationships?.destination?.data;
-          const item = d && d.type === 'anime' ? destById.get(String(d.id)) : null;
-          return item ? { role: r.attributes?.role, anime: mapAnime(item) } : null;
-        }).filter(Boolean);
-      }
+      // Tutta la catena ufficiale prequel/sequel (la stessa usata per i preferiti) + storie collegate dirette
       try {
-        const direct = await relations(anime.id, 'prequel,sequel,parent_story,full_story,side_story');
-        for (const r of direct) if (!seen.has(r.anime.id)) { seen.add(r.anime.id); entries.push(r.anime); }
-        for (const role of ['prequel', 'sequel']) {
-          let cursor = direct.find(r => r.role === role)?.anime;
-          for (let step = 0; cursor && step < 10; step++) {
-            if (token !== detailsRequestToken) return;
-            const next = (await relations(cursor.id, role))[0]?.anime;
-            if (!next || seen.has(next.id)) break;
-            seen.add(next.id); entries.push(next); cursor = next;
-          }
-        }
+        const [chain, other] = await Promise.all([
+          getSeriesChain(anime),
+          fetchRelations(anime.id, 'parent_story,full_story,side_story').catch(() => [])
+        ]);
+        entries = [...chain, ...other.map(r => r.anime)].filter(a => a.id !== anime.id);
       } catch (e) {}
+      // Se la serie è tra i preferiti, mostriamo anche le stagioni già note
+      const fav = findSeries(anime.id);
+      if (fav) fav.seasons.forEach(sz => {
+        if (sz.id !== anime.id && !entries.some(e => e.id === sz.id)) entries.push(animeCache.get(sz.id) || savedSeason(sz.id));
+      });
 
       if (entries.length === 0) {
         const cleanTitle = (anime.titleOriginal || anime.title).split(/[:\-–(]/)[0].trim();
@@ -2044,23 +2216,36 @@
       await loadPage();
     }
 
-    function toggleSaveAnime() {
+    // Un tap = tutta la serie: aggiunge (o rimuove) insieme tutte le stagioni, i film e gli speciali
+    let savingSeries = false;
+    async function toggleSaveAnime() {
       if (!currentUser) return openAuthModal();
-      const anime = animeCache.get(selectedAnimeId) || savedList.find(a => a.id === selectedAnimeId);
-      if (!anime) return;
-      const index = savedList.findIndex(item => item.id === selectedAnimeId);
-      if (index > -1) {
-        savedList.splice(index, 1);
-        showToast('Rimosso dai preferiti.');
+      if (savingSeries) return;
+      const user = currentUser;
+      const existing = findSeries(selectedAnimeId);
+      if (existing) {
+        savedList.splice(savedList.indexOf(existing), 1);
+        showToast(existing.seasons.length > 1 ? `Rimossa dai preferiti la serie intera (${seriesLabel(existing)}).` : 'Rimosso dai preferiti.');
       } else {
-        savedList.push(slimAnime(anime));
-        showToast('Aggiunto ai preferiti! Riceverai notifiche sui nuovi episodi.');
+        const anime = animeCache.get(selectedAnimeId);
+        if (!anime) return;
+        savingSeries = true;
+        refreshSaveButton();
+        let chain = null;
+        try { chain = await getSeriesChain(anime); } catch (e) { console.warn('Stagioni non disponibili:', e.message); }
+        savingSeries = false;
+        if (currentUser !== user) return;
+        const series = buildSeries(chain || [anime], { synopsis: anime.synopsis, chainAt: chain ? Date.now() : 0 });
+        const merged = mergeIntoList(savedList, series);
+        const n = merged.seasons.length;
+        showToast(n > 1 ? `Aggiunta ai preferiti tutta la serie: ${seriesLabel(merged)}! Riceverai notifiche su tutte le stagioni.`
+                        : 'Aggiunto ai preferiti! Riceverai notifiche sui nuovi episodi.');
       }
-      writeJson(`binge_saved_${currentUser}`, savedList);
+      saveFavorites();
       refreshSaveButton();
       renderFavoritesRow();
       loadRecommendations();
-      if (index === -1) checkFavoritesUpdates(false);
+      if (!existing) checkFavoritesUpdates(false);
     }
 
     // ================== PERSONALIZZAZIONE ==================
