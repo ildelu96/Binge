@@ -2033,10 +2033,11 @@
     }
 
     // ---- Icona dell'app ----
-    const APP_ICONS = {
-      classica: 'Classica', sakura: 'Sakura', torii: 'Torii al tramonto',
-      neon: 'Neon Tokyo', shonen: 'Shōnen', luna: 'Notte di luna'
-    };
+    const APP_ICON_GROUPS = [
+      { title: 'Stile logo anime', icons: { avventura: 'Avventura', ninja: 'Ninja', demoni: 'Ammazzademoni', titani: 'Titani', mangapop: 'Manga Pop', maledizione: 'Maledizione' } },
+      { title: 'Altre', icons: { classica: 'Classica', sakura: 'Sakura', torii: 'Torii al tramonto', neon: 'Neon Tokyo', shonen: 'Shōnen', luna: 'Notte di luna' } }
+    ];
+    const APP_ICONS = Object.assign({}, ...APP_ICON_GROUPS.map(g => g.icons));
     function currentAppIcon() {
       const v = localStorage.getItem('binge_app_icon');
       return APP_ICONS[v] ? v : 'classica';
@@ -2061,8 +2062,11 @@
     function renderIconTab() {
       const grid = document.getElementById('icon-grid');
       const current = currentAppIcon();
-      grid.innerHTML = Object.entries(APP_ICONS).map(([n, label]) =>
-        `<div class="icon-item${n === current ? ' selected' : ''}" data-name="${n}" onclick="setAppIcon('${n}')"><img src="icons/temi/${n}/icon-192.png" alt=""><div>${escapeHtml(label)}</div></div>`).join('');
+      grid.innerHTML = APP_ICON_GROUPS.map(g =>
+        `<div class="custom-section-title" style="grid-column: 1 / -1">${escapeHtml(g.title)}</div>` +
+        Object.entries(g.icons).map(([n, label]) =>
+          `<div class="icon-item${n === current ? ' selected' : ''}" data-name="${n}" onclick="setAppIcon('${n}')"><img src="icons/temi/${n}/icon-192.png" alt="" loading="lazy"><div>${escapeHtml(label)}</div></div>`).join('')
+      ).join('');
       renderIconNote();
     }
     function renderIconNote() {
