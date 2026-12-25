@@ -718,6 +718,11 @@
     .trailer-box { max-width: 860px !important; padding: 12px !important; }
     .trailer-frame { position: relative; width: 100%; padding-top: 56.25%; border-radius: 8px; overflow: hidden; background: #000; }
     .trailer-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+    .cloud-state { background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 12px; font-size: 0.85rem; color: #cbd5e1; margin: 12px 0 4px; line-height: 1.5; text-align: left; }
+    .cloud-state.on { border-color: rgba(34, 197, 94, 0.5); }
+    .cloud-state.err { border-color: rgba(239, 68, 68, 0.6); }
+    .cloud-divider { display: flex; align-items: center; gap: 10px; color: #64748b; font-size: 0.75rem; margin: 16px 0 4px; }
+    .cloud-divider::before, .cloud-divider::after { content: ''; flex: 1; height: 1px; background: #334155; }
     .backup-banner {
       display: flex; align-items: center; gap: 10px; margin: 18px 4% 0; padding: 12px 14px; border-radius: 14px;
       background: linear-gradient(135deg, rgba(14, 165, 233, 0.16), rgba(124, 58, 237, 0.16)); border: 1px solid rgba(56, 189, 248, 0.4);
@@ -978,11 +983,24 @@
       <input type="password" id="auth-password" placeholder="Password" class="search-input auth-input" autocomplete="current-password" onkeydown="if(event.key==='Enter')handleLogin()">
       <button class="action-btn" onclick="handleLogin()">🔑 Accedi</button>
       <button class="action-btn btn-secondary" onclick="handleRegister()">📝 Crea un nuovo account</button>
+      <div class="cloud-only" style="display:none;">
+        <div class="cloud-divider">oppure</div>
+        <button class="action-btn btn-secondary" onclick="openOnlineModal('restore')">☁️ Recupera il profilo salvato online</button>
+      </div>
       <button class="link-btn" onclick="pickBackupFile()">📂 Hai un backup? Ripristina il tuo profilo</button>
       <p id="auth-app-note" style="display:none; font-size: 0.75rem; color: #94a3b8; margin-top: 12px; line-height: 1.5;">
         ℹ️ L'app installata ha una memoria separata dal browser: se avevi già un account sul sito, creane uno qui e
         trasferisci i preferiti con <b>☁️ Sincronizza Dispositivi</b>.
       </p>
+    </div>
+  </div>
+
+  <!-- MODAL SALVATAGGIO ONLINE -->
+  <div class="modal" id="online-modal">
+    <div class="modal-content">
+      <span class="close-btn" onclick="closeModal('online-modal')">&times;</span>
+      <h2 style="margin-bottom: 10px; color: var(--accent-blue);">☁️ Salvataggio online</h2>
+      <div id="online-body"></div>
     </div>
   </div>
 
@@ -1320,7 +1338,8 @@
       try { const v = JSON.parse(localStorage.getItem(key)); return v ?? fallback; } catch (e) { return fallback; }
     }
     function writeJson(key, value) {
-      try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { showToast('Impossibile salvare i dati in locale.', true); }
+      try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { showToast('Impossibile salvare i dati in locale.', true); return; }
+      onLocalDataWrite(key); // salvataggio online automatico (se attivo)
     }
 
     // Le date Kitsu sono "YYYY-MM-DD": le interpretiamo in ora locale (new Date("YYYY-MM-DD") usa UTC e può slittare di un giorno)
@@ -1603,7 +1622,7 @@
     });
     document.querySelectorAll('.modal').forEach(m => m.addEventListener('click', (e) => { if (e.target === m) closeModal(m.id); }));
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { closeAuthModal(); closeCloudModal(); closeCustomModal(); closeOverlays(); ['rating-modal', 'share-modal', 'trailer-modal', 'backup-modal'].forEach(closeModal); }
+      if (e.key === 'Escape') { closeAuthModal(); closeCloudModal(); closeCustomModal(); closeOverlays(); ['rating-modal', 'share-modal', 'trailer-modal', 'backup-modal', 'online-modal'].forEach(closeModal); }
     });
 
     // ================== AUTENTICAZIONE ==================
@@ -1630,6 +1649,7 @@
         document.getElementById('auth-menu-items').innerHTML = `
           <div class="dropdown-item" onclick="openCustomModal()">🎨 Personalizza (sfondo, avatar, icona)</div>
           ${titleModeMenuItem()}
+          ${CLOUD.enabled ? `<div class="dropdown-item" onclick="openOnlineModal()">☁️ Salvataggio online${cloudSession() ? ' <span style="color:#22c55e">● attivo</span>' : ''}</div>` : ''}
           <div class="dropdown-item" onclick="openBackupModal()">💾 Backup e ripristino</div>
           <div class="dropdown-item" onclick="openCloudModal()">☁️ Sincronizza Dispositivi</div>
           <div class="dropdown-item" onclick="checkFavoritesUpdates(true)">🔄 Controlla nuovi episodi</div>
@@ -1642,6 +1662,7 @@
         document.getElementById('main-menu-btn').innerText = 'Accedi ▼';
         document.getElementById('favorites-title').innerText = '❤️ I Tuoi Preferiti (Accedi per salvare)';
         document.getElementById('auth-menu-items').innerHTML = `<div class="dropdown-item" onclick="openAuthModal()">🔑 Accedi / Registrati</div>
+          ${CLOUD.enabled ? '<div class="dropdown-item" onclick="openOnlineModal(\'restore\')">☁️ Recupera profilo online</div>' : ''}
           <div class="dropdown-item" onclick="pickBackupFile()">📂 Ripristina un backup</div>
           <div class="dropdown-item" onclick="openCustomModal()">🎨 Personalizza (sfondo, icona)</div>
           ${titleModeMenuItem()}${installMenuItem()}`;
@@ -1656,6 +1677,7 @@
 
       updateBackupBanner();
       if (currentUser) requestPersistentStorage();
+      if (currentUser && cloudSession()) cloudPull().catch(e => console.warn('Salvataggio online:', e.message));
       clearInterval(notifInterval);
       if (currentUser) {
         checkFavoritesUpdates(false);
@@ -1668,6 +1690,7 @@
       document.getElementById('auth-error').style.display = 'none';
       document.getElementById('auth-password').value = '';
       document.getElementById('auth-app-note').style.display = isStandalone() ? 'block' : 'none';
+      document.querySelectorAll('.cloud-only').forEach(el => el.style.display = CLOUD.enabled ? '' : 'none');
       document.getElementById('auth-modal').style.display = 'flex';
       setTimeout(() => document.getElementById('auth-username').focus(), 50);
     }
@@ -2703,15 +2726,22 @@
     }
     function markDone(anime) {
       const next = nextSeasonOf(anime.id);
+      // Ricordiamo lo stato precedente (episodi visti, lista Da vedere) per poterlo ripristinare se si annulla
+      const prevEps = watchData.eps[anime.id] ? [...watchData.eps[anime.id]] : null;
+      const prevToWatch = toWatchList.find(a => a.id === anime.id) || null;
       watchData.done[anime.id] = { ...slimAnime(anime), subtype: anime.subtype || '', at: Date.now(), ...seriesGroupOf(anime.id),
-                                   next: next ? { ...slimAnime(next), subtype: next.subtype || '' } : null };
+                                   next: next ? { ...slimAnime(next), subtype: next.subtype || '' } : null, prevEps, prevToWatch };
       const total = totalEpisodes(anime);
       if (total) watchData.eps[anime.id] = Array.from({ length: Math.min(total, 3000) }, (_, i) => i + 1);
       toWatchList = toWatchList.filter(a => a.id !== anime.id);
     }
-    function unmarkDone(id, clearEpisodes = true) {
+    // Annulla "già visto": torna agli episodi segnati prima (non li cancella) e rimette in Da vedere se c'era
+    function unmarkDone(id, restore = true) {
+      const d = watchData.done[id];
       delete watchData.done[id];
-      if (clearEpisodes) delete watchData.eps[id];
+      if (!restore || !d) return;
+      if (d.prevEps && d.prevEps.length) watchData.eps[id] = d.prevEps; else delete watchData.eps[id];
+      if (d.prevToWatch && !inToWatch(id)) toWatchList.push(d.prevToWatch);
     }
 
     function afterWatchChange() {
@@ -3630,14 +3660,21 @@
     // Promemoria: se ci sono dati e non si fa un backup da 14 giorni
     function updateBackupBanner() {
       const el = document.getElementById('backup-banner');
-      if (!currentUser || !hasUserData()) { el.style.display = 'none'; return; }
+      if (!currentUser || !hasUserData() || cloudSession()) { el.style.display = 'none'; return; }
       const last = lastBackupAt();
       const snooze = +localStorage.getItem(`binge_backup_snooze_${currentUser}`) || 0;
       const due = Date.now() - last > 14 * 86400000 && Date.now() - snooze > 3 * 86400000;
       el.style.display = due ? 'flex' : 'none';
-      document.getElementById('backup-banner-text').innerHTML = last
-        ? `<b>Ultimo backup ${agoLabel(last)}.</b> Salvane uno nuovo per non perdere i progressi.`
-        : '<b>Proteggi il tuo profilo!</b> Se cancelli i cookie i dati si perdono: salva un backup.';
+      const saveBtn = el.querySelector('.bb-save');
+      if (CLOUD.enabled) {
+        document.getElementById('backup-banner-text').innerHTML = '<b>Proteggi il tuo profilo!</b> Attiva il salvataggio online: se cancelli i cookie o cambi telefono ritrovi tutto.';
+        saveBtn.textContent = 'Attiva'; saveBtn.onclick = () => openOnlineModal();
+      } else {
+        document.getElementById('backup-banner-text').innerHTML = last
+          ? `<b>Ultimo backup ${agoLabel(last)}.</b> Salvane uno nuovo per non perdere i progressi.`
+          : '<b>Proteggi il tuo profilo!</b> Se cancelli i cookie i dati si perdono: salva un backup.';
+        saveBtn.textContent = 'Salva ora'; saveBtn.onclick = saveBackup;
+      }
     }
     function snoozeBackupBanner() {
       localStorage.setItem(`binge_backup_snooze_${currentUser}`, String(Date.now()));
@@ -3646,6 +3683,417 @@
     // Chiede al browser di non cancellare i dati in automatico (non protegge dalla pulizia manuale)
     function requestPersistentStorage() {
       try { if (navigator.storage?.persist) navigator.storage.persisted().then(p => { if (!p) navigator.storage.persist(); }); } catch (e) {}
+    }
+
+    // ================== SALVATAGGIO ONLINE (Firebase: account con email + database) ==================
+    // Valori pubblici del progetto Firebase dell'app (Impostazioni progetto -> Le tue app -> Configurazione).
+    // Finché sono vuoti la funzione resta nascosta e si usano backup su file / codice di sincronizzazione.
+    const FIREBASE_CONFIG = { apiKey: '', projectId: '' };
+    const CLOUD = (() => {
+      const t = window.BINGE_CLOUD_TEST; // solo per i test automatici (emulatori Firebase)
+      const c = t || FIREBASE_CONFIG;
+      return {
+        enabled: !!(c.apiKey && c.projectId),
+        apiKey: c.apiKey,
+        authBase: t ? t.authBase : 'https://identitytoolkit.googleapis.com/v1',
+        tokenBase: t ? t.tokenBase : 'https://securetoken.googleapis.com/v1',
+        docsBase: t ? t.docsBase : `https://firestore.googleapis.com/v1/projects/${c.projectId}/databases/(default)/documents`
+      };
+    })();
+    let cloudTimer = null, cloudBusy = false, cloudAgain = false, applyingRemote = false;
+    let localChangeSeq = 0, lastCloudPull = 0, cloudStatus = { state: 'idle', msg: '' };
+
+    function cloudKey(user) { return `binge_cloud_${user}`; }
+    function cloudSession(user = currentUser) {
+      if (!CLOUD.enabled || !user) return null;
+      try { return JSON.parse(localStorage.getItem(cloudKey(user))) || null; } catch (e) { return null; }
+    }
+    function saveCloudSession(sess, user = currentUser) { localStorage.setItem(cloudKey(user), JSON.stringify(sess)); }
+    function docUrl(uid) { return `${CLOUD.docsBase}/users/${encodeURIComponent(uid)}`; }
+    function docName(uid) { return `${CLOUD.docsBase.replace(/^.*?\/v1\//, '')}/users/${uid}`; }
+
+    const CLOUD_ERRORS = {
+      EMAIL_EXISTS: 'Questa email ha già un account online: usa "Accedi".',
+      EMAIL_NOT_FOUND: 'Email o password errati.', INVALID_PASSWORD: 'Email o password errati.', INVALID_LOGIN_CREDENTIALS: 'Email o password errati.',
+      INVALID_EMAIL: 'Email non valida.', MISSING_PASSWORD: 'Inserisci la password.', USER_DISABLED: 'Account disattivato.',
+      TOO_MANY_ATTEMPTS_TRY_LATER: 'Troppi tentativi: riprova tra qualche minuto.',
+      OPERATION_NOT_ALLOWED: 'L\'accesso con email non è attivo nel progetto Firebase.'
+    };
+    function cloudErrorText(code) {
+      if (!code) return 'Errore di rete: controlla la connessione e riprova.';
+      if (code.startsWith('WEAK_PASSWORD')) return 'Password troppo corta: almeno 6 caratteri.';
+      return CLOUD_ERRORS[code.split(' ')[0]] || `Errore: ${code}`;
+    }
+
+    async function cloudRequest(url, opts = {}) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 15000);
+      try {
+        const res = await fetch(url, { ...opts, signal: opts.keepalive ? undefined : controller.signal });
+        let json = null;
+        try { json = await res.json(); } catch (e) {}
+        return { res, json };
+      } finally { clearTimeout(timer); }
+    }
+    // Accesso / registrazione con email e password
+    async function cloudAuth(mode, email, password) {
+      const ep = mode === 'signup' ? 'accounts:signUp' : 'accounts:signInWithPassword';
+      const { res, json } = await cloudRequest(`${CLOUD.authBase}/${ep}?key=${CLOUD.apiKey}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password, returnSecureToken: true })
+      });
+      if (!res.ok) throw new Error(cloudErrorText(json?.error?.message));
+      return { uid: json.localId, email: json.email, idToken: json.idToken, refreshToken: json.refreshToken,
+               exp: Date.now() + (+json.expiresIn || 3600) * 1000, updateTime: null, dirty: false, lastSync: 0 };
+    }
+    // Token di accesso valido (si rinnova da solo ogni ora)
+    async function cloudToken(user = currentUser) {
+      const sess = cloudSession(user);
+      if (!sess) throw new Error('Non collegato');
+      if (sess.idToken && sess.exp - 60000 > Date.now()) return sess.idToken;
+      const { res, json } = await cloudRequest(`${CLOUD.tokenBase}/token?key=${CLOUD.apiKey}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: `grant_type=refresh_token&refresh_token=${encodeURIComponent(sess.refreshToken)}`
+      });
+      if (!res.ok) {
+        const code = json?.error?.message || '';
+        if (/TOKEN_EXPIRED|USER_NOT_FOUND|INVALID_REFRESH_TOKEN|USER_DISABLED/.test(code)) {
+          localStorage.removeItem(cloudKey(user));
+          showToast('☁️ Accesso online scaduto: accedi di nuovo da Menu → Salvataggio online.', true);
+          renderMenuForCloud();
+        }
+        throw new Error(code || `HTTP ${res.status}`);
+      }
+      const fresh = cloudSession(user) || sess;
+      Object.assign(fresh, { idToken: json.id_token, refreshToken: json.refresh_token, exp: Date.now() + (+json.expires_in || 3600) * 1000 });
+      saveCloudSession(fresh, user);
+      return fresh.idToken;
+    }
+
+    // Dati compressi (gzip + base64) per stare comodi nel limite di 1 MB del documento
+    async function packData(obj) {
+      const json = JSON.stringify(obj);
+      if (typeof CompressionStream === 'function') {
+        const stream = new Blob([json]).stream().pipeThrough(new CompressionStream('gzip'));
+        const buf = new Uint8Array(await new Response(stream).arrayBuffer());
+        let bin = '';
+        for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+        return { enc: 'gzip-b64', payload: btoa(bin) };
+      }
+      return { enc: 'json', payload: json };
+    }
+    async function unpackData(enc, payload) {
+      if (enc === 'gzip-b64') {
+        const bytes = Uint8Array.from(atob(payload), ch => ch.charCodeAt(0));
+        const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+        return JSON.parse(await new Response(stream).text());
+      }
+      return JSON.parse(payload);
+    }
+
+    // Ogni modifica ai dati del profilo programma un salvataggio online (dopo 4 secondi di calma)
+    function onLocalDataWrite(key) {
+      try { if (applyingRemote || !currentUser || !CLOUD.enabled) return; } catch (e) { return; } // all'avvio il modulo può non essere ancora pronto
+      const m = /^binge_(saved|notifs|notif_keys|tracking|watch|towatch|prefs)_(.+)$/.exec(key);
+      if (!m || m[2] !== currentUser) return;
+      const sess = cloudSession();
+      if (!sess) return;
+      localChangeSeq++;
+      if (!sess.dirty) { sess.dirty = true; saveCloudSession(sess); }
+      clearTimeout(cloudTimer);
+      cloudTimer = setTimeout(() => cloudPush(), 4000);
+    }
+
+    function setCloudStatus(state, msg = '') {
+      cloudStatus = { state, msg };
+      if (document.getElementById('online-modal').style.display === 'flex' && !onlineModalBusy) renderOnlineModal();
+    }
+
+    // Carica online lo stato attuale. Se nel frattempo un altro dispositivo ha salvato, prima unisce i dati.
+    async function cloudPush(retry = true, keepalive = false) {
+      const user = currentUser;
+      const sess = cloudSession(user);
+      if (!sess) return;
+      if (cloudBusy) { cloudAgain = true; return; }
+      cloudBusy = true;
+      setCloudStatus('saving');
+      let conflict = false;
+      try {
+        const seq = localChangeSeq;
+        const packed = await packData(buildBackup());
+        // Scrittura condizionata: va a buon fine solo se online c'è ancora la versione che conosciamo
+        const body = JSON.stringify({ writes: [{
+          update: { name: docName(sess.uid), fields: {
+            app: { stringValue: 'binge' }, user: { stringValue: user }, enc: { stringValue: packed.enc },
+            payload: { stringValue: packed.payload }, updatedAt: { integerValue: String(Date.now()) } } },
+          currentDocument: sess.updateTime ? { updateTime: sess.updateTime } : { exists: false }
+        }] });
+        const token = await cloudToken(user);
+        const { res, json } = await cloudRequest(`${CLOUD.docsBase}:commit`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body,
+          keepalive: keepalive && body.length < 60000
+        });
+        if (res.ok) {
+          const cur = cloudSession(user) || sess;
+          cur.updateTime = json.writeResults?.[0]?.updateTime || json.commitTime;
+          cur.lastSync = Date.now();
+          if (seq === localChangeSeq) cur.dirty = false; else cloudAgain = true; // altre modifiche arrivate nel frattempo
+          saveCloudSession(cur, user);
+          setCloudStatus('ok');
+        } else if ([400, 404, 409].includes(res.status) && /FAILED_PRECONDITION|ALREADY_EXISTS|NOT_FOUND/.test(json?.error?.status || '') && retry) {
+          conflict = true;
+        } else {
+          throw new Error(json?.error?.message || `HTTP ${res.status}`);
+        }
+      } catch (e) {
+        console.warn('Salvataggio online non riuscito:', e.message);
+        setCloudStatus('error', e.message);
+        clearTimeout(cloudTimer);
+        cloudTimer = setTimeout(() => cloudPush(), 60000); // riprova tra un minuto
+      } finally {
+        cloudBusy = false;
+      }
+      if (conflict) {
+        try { await cloudPull({ force: true }); } catch (e) {}
+        return cloudPush(false);
+      }
+      if (cloudAgain) { cloudAgain = false; cloudPush(); }
+    }
+
+    // Scarica i dati online: se qui non ci sono modifiche da salvare li applica, altrimenti li unisce ai locali
+    async function cloudPull(opts = {}) {
+      const user = currentUser;
+      const sess = cloudSession(user);
+      if (!sess) return 'none';
+      lastCloudPull = Date.now();
+      const token = await cloudToken(user);
+      const { res, json } = await cloudRequest(docUrl(sess.uid), { headers: { Authorization: `Bearer ${token}` } });
+      if (res.status === 404) {
+        if (sess.updateTime) { sess.updateTime = null; saveCloudSession(sess, user); }
+        await cloudPush();
+        return 'uploaded';
+      }
+      if (!res.ok) throw new Error(json?.error?.message || `HTTP ${res.status}`);
+      if (currentUser !== user) return 'none';
+      if (json.updateTime === sess.updateTime) { setCloudStatus('ok'); return 'same'; }
+      const remote = await unpackData(json.fields?.enc?.stringValue, json.fields?.payload?.stringValue);
+      if (!remote || remote.app !== 'binge') throw new Error('Dati online non validi');
+      const cur = cloudSession(user) || sess;
+      if (cur.dirty || opts.merge) {
+        mergeRemoteIntoLocal(remote);
+        cur.updateTime = json.updateTime;
+        saveCloudSession(cur, user);
+        if (!opts.force) await cloudPush();
+        return 'merged';
+      }
+      applyRemoteData(remote, user);
+      cur.updateTime = json.updateTime;
+      cur.lastSync = Date.now();
+      saveCloudSession(cur, user);
+      refreshAfterCloud();
+      setCloudStatus('ok');
+      return 'applied';
+    }
+
+    // Sostituisce i dati locali del profilo con quelli online
+    function applyRemoteData(remote, user) {
+      applyingRemote = true;
+      try {
+        BACKUP_PARTS.forEach(part => {
+          if (remote.data && part in remote.data) localStorage.setItem(`binge_${part}_${user}`, JSON.stringify(remote.data[part]));
+          else localStorage.removeItem(`binge_${part}_${user}`);
+        });
+        if (remote.account && (remote.account.hash || remote.account.password !== undefined)) usersDb[user] = remote.account;
+        else if (!usersDb[user]) usersDb[user] = { hash: null };
+        localStorage.setItem('binge_users_db', JSON.stringify(usersDb));
+        Object.entries(remote.device || {}).forEach(([k, v]) => { if (BACKUP_DEVICE.includes(k) && typeof v === 'string') localStorage.setItem(`binge_${k}`, v); });
+      } finally { applyingRemote = false; }
+    }
+
+    // Unisce i dati online a quelli locali senza perdere niente (usato quando entrambi sono cambiati)
+    function mergeRemoteIntoLocal(remote) {
+      const d = remote.data || {};
+      normalizeSavedList(d.saved || []).forEach(series => {
+        const have = allSavedIds();
+        if (!series.seasonIds.every(id => have.has(id))) mergeIntoList(savedList, series);
+      });
+      saveFavorites();
+      mergeWatchData(d.watch, d.towatch);
+      saveWatchData();
+      const key = suffix => `binge_${suffix}_${currentUser}`;
+      const tracking = readJson(key('tracking'), {});
+      Object.entries(d.tracking || {}).forEach(([id, t]) => { if (!tracking[id]) tracking[id] = t; });
+      writeJson(key('tracking'), tracking);
+      writeJson(key('notif_keys'), [...new Set([...readJson(key('notif_keys'), []), ...(d.notif_keys || [])])].slice(-1000));
+      const notifKeys = new Set(userNotifications.map(n => n.key));
+      (d.notifs || []).forEach(n => { if (n && !notifKeys.has(n.key)) userNotifications.push(n); });
+      userNotifications = userNotifications.slice(0, 50);
+      saveNotifications();
+      if (!localStorage.getItem(key('prefs')) && d.prefs) writeJson(key('prefs'), d.prefs);
+      refreshAfterCloud();
+    }
+
+    // Ridisegna l'app con i dati aggiornati (senza ricaricare la pagina)
+    function refreshAfterCloud() {
+      if (!currentUser) return;
+      savedList = normalizeSavedList(readJson(`binge_saved_${currentUser}`, []));
+      userNotifications = readJson(`binge_notifs_${currentUser}`, []);
+      loadWatchData();
+      titleMode = localStorage.getItem('binge_title_mode') || titleMode;
+      applyWallpaper();
+      renderMenuButton();
+      renderNotifications();
+      renderFavoritesRow();
+      renderWatchRows();
+      refreshSaveButton();
+      if (document.getElementById('view-details').style.display === 'block') refreshEpisodeMarks();
+    }
+    function renderMenuForCloud() { if (currentUser) initUserSessionMenuOnly(); }
+    function initUserSessionMenuOnly() {
+      const menu = document.getElementById('auth-menu-items');
+      const item = [...menu.querySelectorAll('.dropdown-item')].find(el => el.textContent.includes('Salvataggio online'));
+      if (item) item.innerHTML = `☁️ Salvataggio online${cloudSession() ? ' <span style="color:#22c55e">● attivo</span>' : ''}`;
+      updateBackupBanner();
+    }
+
+    // ---------- Finestra "Salvataggio online" ----------
+    let onlineModalMode = 'link', onlineModalBusy = false;
+    function openOnlineModal(mode) {
+      if (!CLOUD.enabled) return;
+      closeOverlays();
+      closeAuthModal();
+      onlineModalMode = mode || (currentUser ? 'link' : 'restore');
+      if (onlineModalMode === 'link' && !currentUser) onlineModalMode = 'restore';
+      renderOnlineModal();
+      document.getElementById('online-modal').style.display = 'flex';
+    }
+    function renderOnlineModal() {
+      const body = document.getElementById('online-body');
+      const sess = currentUser ? cloudSession() : null;
+      if (sess && onlineModalMode !== 'restore') {
+        const when = sess.lastSync ? new Date(sess.lastSync).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
+        const st = cloudStatus.state === 'saving' ? '⏳ Salvataggio in corso...'
+          : cloudStatus.state === 'error' ? `⚠️ Ultimo tentativo non riuscito (${escapeHtml(cloudStatus.msg)}): riprovo da solo.`
+          : sess.dirty ? '⏳ Modifiche in attesa di salvataggio' : '✅ Tutto salvato';
+        body.innerHTML = `
+          <div class="cloud-state ${cloudStatus.state === 'error' ? 'err' : 'on'}">
+            <b>Attivo</b> per il profilo <b>${escapeHtml(currentUser)}</b><br>
+            📧 ${escapeHtml(sess.email)}<br>🕒 Ultimo salvataggio: <b>${when}</b><br>${st}
+          </div>
+          <p style="font-size:0.78rem; color:#94a3b8; line-height:1.5; margin-top:8px;">Ogni modifica viene salvata online da sola. Su un altro dispositivo, o dopo aver cancellato i cookie, scegli <b>Accedi → ☁️ Recupera il profilo salvato online</b> con questa email.</p>
+          <button class="action-btn" onclick="cloudSyncNow()">🔄 Sincronizza ora</button>
+          <button class="action-btn btn-secondary" onclick="cloudUnlink()">🔌 Scollega questo dispositivo</button>
+          <button class="link-btn" style="color:#f87171" onclick="cloudDeleteOnline()">🗑️ Elimina i dati salvati online</button>`;
+        return;
+      }
+      const restore = onlineModalMode === 'restore';
+      body.innerHTML = `
+        <p style="font-size:0.82rem; color:#94a3b8; line-height:1.5; margin-bottom:12px;">
+          ${restore ? 'Accedi con l\'email e la password del salvataggio online per ritrovare profilo, preferiti, episodi visti, voti e impostazioni.'
+                    : `Collega il profilo <b>${escapeHtml(currentUser)}</b> a un'email: tutto verrà salvato online in automatico. Se cancelli i cookie o cambi telefono, accedi con email e password e ritrovi tutto.`}
+        </p>
+        <div id="online-error" class="error-msg"></div>
+        <input type="email" id="online-email" class="search-input auth-input" placeholder="Email" autocomplete="email">
+        <input type="password" id="online-pass" class="search-input auth-input" placeholder="Password (almeno 6 caratteri)" autocomplete="${restore ? 'current-password' : 'new-password'}"
+          onkeydown="if(event.key==='Enter')cloudSubmit('${restore ? 'signin' : 'signup'}')">
+        ${restore ? `<button class="action-btn" onclick="cloudSubmit('signin')">☁️ Accedi e recupera</button>`
+                  : `<button class="action-btn" onclick="cloudSubmit('signup')">✨ Crea account online</button>
+                     <button class="action-btn btn-secondary" onclick="cloudSubmit('signin')">Ho già un account: accedi</button>`}
+        <button class="link-btn" onclick="cloudResetPassword()">Password dimenticata?</button>`;
+      setTimeout(() => document.getElementById('online-email')?.focus(), 50);
+    }
+    function onlineError(msg) {
+      const el = document.getElementById('online-error');
+      if (!el) return showToast(msg, true);
+      el.textContent = msg; el.style.display = 'block';
+    }
+    async function cloudSubmit(mode) {
+      if (onlineModalBusy) return;
+      const email = document.getElementById('online-email').value.trim();
+      const pass = document.getElementById('online-pass').value;
+      if (!email || !pass) return onlineError('Inserisci email e password.');
+      onlineModalBusy = true;
+      document.querySelectorAll('#online-body button').forEach(b => b.disabled = true);
+      try {
+        const sess = await cloudAuth(mode, email, pass);
+        if (onlineModalMode === 'restore' || !currentUser) await cloudRestoreWith(sess);
+        else await cloudLinkWith(sess, mode);
+      } catch (e) {
+        onlineError(e.message);
+      } finally {
+        onlineModalBusy = false;
+        document.querySelectorAll('#online-body button').forEach(b => b.disabled = false);
+      }
+    }
+    // Collega il profilo attuale: se online c'è già qualcosa lo unisce, poi carica tutto
+    async function cloudLinkWith(sess, mode) {
+      sess.dirty = true;
+      saveCloudSession(sess);
+      localChangeSeq++;
+      const r = await cloudPull({ merge: true });
+      closeModal('online-modal');
+      renderMenuForCloud();
+      showToast(r === 'merged' ? '☁️ Collegato! I dati online sono stati uniti a quelli di questo dispositivo.' : '☁️ Salvataggio online attivo: da ora tutto viene salvato in automatico.');
+    }
+    // Recupera un profilo da zero (es. dopo aver cancellato i cookie)
+    async function cloudRestoreWith(sess) {
+      const { res, json } = await cloudRequest(docUrl(sess.uid), { headers: { Authorization: `Bearer ${sess.idToken}` } });
+      if (res.status === 404) throw new Error('Nessun profilo salvato online con questa email. Accedi o crea un profilo, poi attiva il salvataggio online dal menu.');
+      if (!res.ok) throw new Error(json?.error?.message || `Errore HTTP ${res.status}`);
+      const remote = await unpackData(json.fields?.enc?.stringValue, json.fields?.payload?.stringValue);
+      const user = typeof remote?.user === 'string' && /^[\w.\-]{3,}$/.test(remote.user) ? remote.user : null;
+      if (!user) throw new Error('Dati online non validi.');
+      if (usersDb[user]) {
+        // Il profilo esiste già su questo dispositivo: uniamo i dati
+        saveCloudSession({ ...sess, dirty: true }, user);
+        performLogin(user);
+        closeModal('online-modal');
+        showToast(`☁️ Profilo "${user}" collegato: dati online uniti a quelli di questo dispositivo.`);
+        return;
+      }
+      applyRemoteData(remote, user);
+      saveCloudSession({ ...sess, updateTime: json.updateTime, dirty: false, lastSync: Date.now() }, user);
+      closeModal('online-modal');
+      performLogin(user);
+      showToast(`✅ Profilo "${user}" recuperato dal salvataggio online!`);
+    }
+    async function cloudSyncNow() {
+      if (!cloudSession()) return;
+      try {
+        const r = await cloudPull();
+        if (r === 'same' && cloudSession()?.dirty) await cloudPush();
+        renderOnlineModal();
+        showToast('☁️ Sincronizzazione completata.');
+      } catch (e) { setCloudStatus('error', e.message); showToast('Sincronizzazione non riuscita: ' + e.message, true); }
+    }
+    function cloudUnlink() {
+      if (!confirm('Scollegare questo dispositivo dal salvataggio online?\nI dati restano qui e online; le prossime modifiche non verranno più salvate online.')) return;
+      localStorage.removeItem(cloudKey(currentUser));
+      closeModal('online-modal');
+      renderMenuForCloud();
+      showToast('Dispositivo scollegato dal salvataggio online.');
+    }
+    async function cloudDeleteOnline() {
+      const sess = cloudSession();
+      if (!sess || !confirm('Eliminare definitivamente i dati salvati online?\nQuelli su questo dispositivo restano.')) return;
+      try {
+        const token = await cloudToken();
+        const { res } = await cloudRequest(docUrl(sess.uid), { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        localStorage.removeItem(cloudKey(currentUser));
+        closeModal('online-modal');
+        renderMenuForCloud();
+        showToast('🗑️ Dati online eliminati e dispositivo scollegato.');
+      } catch (e) { showToast('Eliminazione non riuscita: ' + e.message, true); }
+    }
+    async function cloudResetPassword() {
+      const email = document.getElementById('online-email')?.value.trim();
+      if (!email) return onlineError('Scrivi la tua email, poi tocca di nuovo "Password dimenticata?".');
+      const { res, json } = await cloudRequest(`${CLOUD.authBase}/accounts:sendOobCode?key=${CLOUD.apiKey}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requestType: 'PASSWORD_RESET', email })
+      }).catch(() => ({ res: { ok: false }, json: null }));
+      if (res.ok) showToast('📧 Ti abbiamo mandato un\'email per scegliere una nuova password.');
+      else onlineError(cloudErrorText(json?.error?.message));
     }
 
     // ================== PERSONALIZZAZIONE ==================
@@ -4009,7 +4457,12 @@
 
     // Quando si torna sull'app (che sul telefono resta aperta in background per giorni) aggiorna i dati
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState !== 'visible') return;
+      if (document.visibilityState !== 'visible') {
+        const cs = currentUser && cloudSession();
+        if (cs && cs.dirty) { clearTimeout(cloudTimer); cloudPush(true, true); } // salva subito prima di chiudere
+        return;
+      }
+      if (currentUser && cloudSession() && Date.now() - lastCloudPull > 60 * 1000) cloudPull().catch(() => {});
       if (currentUser && Date.now() - lastUpdateCheck > 15 * 60 * 1000) checkFavoritesUpdates(false);
       if (Date.now() - lastHomeLoad > 60 * 60 * 1000) {
         initHomeData();
